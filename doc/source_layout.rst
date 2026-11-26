@@ -5,9 +5,11 @@ Source Layout
 The module is one Tryton module ``real_estate``. Its Python files and data
 XML are grouped in six area folders; each folder has an empty
 ``__init__.py`` and imports nothing itself. All models, wizards and reports
-are registered centrally in ``__init__.py`` of the module
-(``from .contract import contract_core`` …, ``Pool.register(...)``);
-``tryton.cfg`` lists the data XML with their folder. Views lie under
+are registered centrally in the section ``[register]`` of ``tryton.cfg``
+(``model:`` / ``wizard:`` / ``report:``, each class with its path from the
+module folder, e.g. ``contract.contract_core.Contract``; the order is the
+registration order); ``__init__.py`` of the module imports nothing.
+``tryton.cfg`` also lists the data XML with their folder. Views lie under
 ``view/<area>/`` and the ``name`` of the ``ir.ui.view`` record contains the
 folder (``contract/contract_form``). A view lies in the folder of the area
 whose data XML creates it.
