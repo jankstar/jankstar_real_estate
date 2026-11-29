@@ -1,0 +1,472 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
+"""
+Simulierte Bank: Kontoauszug camt.053 eines Monats für das Girokonto
+schreiben und einspielen (Block Q10 S5).
+
+Zweck:
+    Die Bank liest die pain-Dateien des Monats (tests/demo_sepa.py) wie
+    eine echte Bank und bucht sie auf dem Girokonto; dazu kommen die
+    Mietüberweisungen der Mieter ohne Mandat. Daraus entsteht ein camt.053,
+    der wie im Client eingespielt wird: Import-Assistent, Regeln anwenden,
+    prüfen, buchen (specs/spezifikation-zahlungsverkehr.md Kap. 7).
+
+Voraussetzungen:
+    demo_setup.py (E7/E8), demo_bank.py, demo_sepa.py für den Monat;
+    für --kind in die gebuchten Mietrechnungen (demo_contract_moves.py).
+
+Ablauf:
+    --kind in   Auszug der Eingänge <JJJJ>-<MM>-E:
+                - je pain.008-Zahlungsblock eine Gutschrift (Sammelbuchung,
+                  MsgId und PmtInfId, Summe, Buchungsdatum = Einzugsdatum);
+                - je offene Mietforderung (Fälligkeit bis Monatsende) einer
+                  Ausgangsrechnung, deren Vertrag kein gültiges Mandat hat,
+                  eine Gutschrift über den offenen Betrag: Name des Mieters,
+                  fiktive IBAN (nicht in Tryton), Verwendungszweck
+                  "Miete <MM/JJJJ> <Vertragsnummer>", Buchungsdatum =
+                  Fälligkeit.
+    --kind out  Auszug der Ausgänge <JJJJ>-<MM>-A: je pain.001-Zahlungsblock
+                eine Belastung (Sammelbuchung, MsgId und PmtInfId, Summe,
+                Buchungsdatum = Ausführungsdatum).
+    Anfangssaldo = Endsaldo des letzten Auszugs des Journals (sonst 0),
+    Endsaldo = Anfangssaldo + Summe der Buchungen. Datei:
+    <out>/<JJJJ-MM>/camt.053_<JJJJ-MM>_<in|out>.xml.
+
+    Einspielen (Vorgabe, abschaltbar mit --no-import): Assistent
+    "Kontoauszüge importieren" (camt_053_001), "Regeln anwenden",
+    "Prüfen" und "Buchen"; danach die Verrechnungsbuchungen der Zahlungen
+    buchen (wie der Cron von account_payment_clearing nach der
+    Buchungsverzögerung 0). Bleibt eine Herkunft ohne Zeile, bleibt der
+    Auszug im Entwurf (Hinweis, Zuordnung von Hand im Client).
+
+    Wiederholbar: Gibt es den Auszug mit dieser Nummer im Journal schon,
+    wird nichts geschrieben und nichts eingespielt (Exit-Code 3).
+
+Verwendung:
+    python tests/demo_camt.py --database <Datenbankname> [--config <trytond.conf>] --kind in|out --month <1-12> [--year <Jahr>] [--no-import] [--out <Ordner>]
+
+Exit-Codes:
+    0 = ausgeführt (auch ohne Buchungen), 1 = Fehler, 2 = falscher Aufruf,
+    3 = Auszug vorhanden, nichts geschrieben (EXIT_EXISTS).
+"""
+
+import argparse
+import calendar
+import datetime
+import glob
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+from decimal import Decimal
+
+from proteus import Model, Wizard, config
+
+# Exit code "statement exists, nothing written" (demo_run.py shows the step
+# as skipped); 0 = done, 1 = error, 2 = wrong call (argparse)
+EXIT_EXISTS = 3
+
+STATEMENT_JOURNAL = 'Berliner Sparkasse – Girokonto'
+BANK_BIC = 'BELADEBEXXX'
+CAMT_NS = 'urn:iso:std:iso:20022:tech:xsd:camt.053.001.02'
+DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sepa')
+PAIN = {'in': 'pain.008', 'out': 'pain.001'}
+SUFFIX = {'in': 'E', 'out': 'A'}
+
+# fictitious account numbers of the tenants paying by transfer (not stored
+# in Tryton); the bank code of the payer
+TRANSFER_BANK_CODE = '10050000'
+TRANSFER_BASES = {'Mieter': 9100100000, 'Gewerbemieter': 9100200000}
+TENANT_NAME = re.compile(r'^(Mieter|Gewerbemieter) (\d+)$')
+
+
+def german_iban(bank_code, account_number):
+    "IBAN with the check digits of ISO 7064 Mod 97-10 (as demo_bank.py)"
+    bban = f'{bank_code:0>8}{account_number:0>10}'
+    check = 98 - int(bban + '131400') % 97
+    return f'DE{check:02d}{bban}'
+
+
+# ---------------------------------------------------------------------------
+# pure functions: read pain, write camt
+# ---------------------------------------------------------------------------
+
+def _local(tag):
+    return tag.rsplit('}', 1)[-1]
+
+
+def _find(element, path):
+    "Find by local names (the namespace of the pain flavor is ignored)"
+    for name in path.split('/'):
+        if element is None:
+            return None
+        element = next(
+            (c for c in element if _local(c.tag) == name), None)
+    return element
+
+
+def _findall(element, name):
+    return [c for c in element if _local(c.tag) == name]
+
+
+def _text(element, path):
+    found = _find(element, path)
+    return found.text.strip() if found is not None and found.text else None
+
+
+def parse_pain(data):
+    """Payment blocks of a pain.001 / pain.008 message: list of dicts with
+    msg_id, pmt_inf_id, date, amount (sum of the transactions), count."""
+    root = ET.fromstring(data)
+    message = root[0]
+    msg_id = _text(message, 'GrpHdr/MsgId')
+    blocks = []
+    for info in _findall(message, 'PmtInf'):
+        date = (_text(info, 'ReqdColltnDt') or _text(info, 'ReqdExctnDt'))
+        transactions = (_findall(info, 'CdtTrfTxInf')
+            + _findall(info, 'DrctDbtTxInf'))
+        amount = Decimal(0)
+        for transaction in transactions:
+            value = (_text(transaction, 'Amt/InstdAmt')
+                or _text(transaction, 'InstdAmt'))
+            amount += Decimal(value)
+        blocks.append({
+                'msg_id': msg_id,
+                'pmt_inf_id': _text(info, 'PmtInfId'),
+                'date': datetime.date.fromisoformat(date),
+                'amount': amount,
+                'count': len(transactions),
+                })
+    return blocks
+
+
+def _sub(parent, tag, text=None, **attrib):
+    element = ET.SubElement(parent, tag, attrib)
+    if text is not None:
+        element.text = str(text)
+    return element
+
+
+def _amount(parent, tag, value, currency):
+    _sub(parent, tag, f'{abs(value):.2f}', Ccy=currency)
+    _sub(parent, 'CdtDbtInd', 'CRDT' if value >= 0 else 'DBIT')
+
+
+def _balance(statement, code, value, date, currency):
+    balance = _sub(statement, 'Bal')
+    _sub(_sub(_sub(balance, 'Tp'), 'CdOrPrtry'), 'Cd', code)
+    _amount(balance, 'Amt', value, currency)
+    _sub(_sub(balance, 'Dt'), 'Dt', date.isoformat())
+
+
+def build_camt053(statement_id, created, iban, bic, currency, opening,
+        entries):
+    """camt.053.001.02 of one statement. entries: list of dicts with amount
+    (positive = credit), date, reference and optional msg_id, pmt_inf_id,
+    count (batch), name, iban (counterpart), remittance. Returns bytes."""
+    ET.register_namespace('', CAMT_NS)
+    document = ET.Element('Document', xmlns=CAMT_NS)
+    message = _sub(document, 'BkToCstmrStmt')
+    header = _sub(message, 'GrpHdr')
+    _sub(header, 'MsgId', f'CAMT-{statement_id}')
+    _sub(header, 'CreDtTm', created.isoformat(timespec='seconds'))
+    statement = _sub(message, 'Stmt')
+    _sub(statement, 'Id', statement_id)
+    _sub(statement, 'CreDtTm', created.isoformat(timespec='seconds'))
+    account = _sub(statement, 'Acct')
+    _sub(_sub(account, 'Id'), 'IBAN', iban)
+    _sub(account, 'Ccy', currency)
+    _sub(_sub(_sub(account, 'Svcr'), 'FinInstnId'), 'BIC', bic)
+    total = sum((e['amount'] for e in entries), Decimal(0))
+    first = min((e['date'] for e in entries), default=created.date())
+    last = max((e['date'] for e in entries), default=created.date())
+    _balance(statement, 'PRCD', opening, first, currency)
+    _balance(statement, 'CLBD', opening + total, last, currency)
+    summary = _sub(_sub(statement, 'TxsSummry'), 'TtlNtries')
+    _sub(summary, 'NbOfNtries', len(entries))
+    net = _sub(summary, 'TtlNetNtry')
+    _sub(net, 'Amt', f'{abs(total):.2f}')
+    _sub(net, 'CdtDbtInd', 'CRDT' if total >= 0 else 'DBIT')
+    for entry in entries:
+        credit = entry['amount'] >= 0
+        node = _sub(statement, 'Ntry')
+        _sub(node, 'NtryRef', entry['reference'])
+        _amount(node, 'Amt', entry['amount'], currency)
+        _sub(node, 'Sts', 'BOOK')
+        _sub(_sub(node, 'BookgDt'), 'Dt', entry['date'].isoformat())
+        _sub(_sub(node, 'ValDt'), 'Dt', entry['date'].isoformat())
+        _sub(node, 'AcctSvcrRef', entry['reference'])
+        details = _sub(node, 'NtryDtls')
+        if entry.get('count'):
+            _sub(_sub(details, 'Btch'), 'NbOfTxs', entry['count'])
+        transaction = _sub(details, 'TxDtls')
+        refs = _sub(transaction, 'Refs')
+        if entry.get('msg_id'):
+            _sub(refs, 'MsgId', entry['msg_id'])
+        if entry.get('pmt_inf_id'):
+            _sub(refs, 'PmtInfId', entry['pmt_inf_id'])
+        _sub(refs, 'EndToEndId', 'NOTPROVIDED')
+        if entry.get('iban'):
+            parties = _sub(transaction, 'RltdPties')
+            role = 'Dbtr' if credit else 'Cdtr'
+            _sub(_sub(parties, role), 'Nm', entry.get('name') or '')
+            _sub(_sub(_sub(parties, role + 'Acct'), 'Id'), 'IBAN',
+                entry['iban'])
+        if entry.get('remittance'):
+            _sub(_sub(transaction, 'RmtInf'), 'Ustrd', entry['remittance'])
+        _sub(node, 'AddtlNtryInf', entry.get('info') or (
+                'SEPA-Sammelbuchung' if entry.get('count')
+                else 'SEPA-Gutschrift' if credit else 'SEPA-Belastung'))
+    return ET.tostring(document, encoding='utf-8', xml_declaration=True)
+
+
+# ---------------------------------------------------------------------------
+# entries of the month
+# ---------------------------------------------------------------------------
+
+def pain_entries(folder, kind):
+    "Batch entries of the pain files of the month"
+    entries = []
+    sign = 1 if kind == 'in' else -1
+    for path in sorted(glob.glob(os.path.join(folder, f'{PAIN[kind]}_*.xml'))):
+        with open(path, 'rb') as file:
+            for block in parse_pain(file.read()):
+                entries.append({
+                        'amount': sign * block['amount'],
+                        'date': block['date'],
+                        'msg_id': block['msg_id'],
+                        'pmt_inf_id': block['pmt_inf_id'],
+                        'count': block['count'],
+                        'info': ('SEPA-Lastschrift Sammelbuchung'
+                            if kind == 'in'
+                            else 'SEPA-Überweisung Sammelbuchung'),
+                        })
+                print(f'  {os.path.basename(path)}: {block["count"]} '
+                    f'Zahlungen, {block["amount"]:.2f} EUR, '
+                    f'{block["date"]:%d.%m.%Y}')
+    return entries
+
+
+def payer_iban(party):
+    match = TENANT_NAME.match(party.name or '')
+    if match:
+        number = TRANSFER_BASES[match.group(1)] + int(match.group(2))
+    else:
+        number = 9109000000 + party.id
+    return german_iban(TRANSFER_BANK_CODE, number)
+
+
+def transfer_entries(company, year, month, until):
+    """Credits of the tenants paying by transfer: open receivable lines of
+    customer invoices with a contract without a valid mandate."""
+    MoveLine = Model.get('account.move.line')
+    Mandate = Model.get('account.payment.sepa.mandate')
+    Invoice = Model.get('account.invoice')
+    mandated = {m.identification for m in Mandate.find([
+                ('company', '=', company.id),
+                ('state', '=', 'validated'),
+                ])}
+    lines = MoveLine.find([
+            ('move.company', '=', company.id),
+            ('move_state', '=', 'posted'),
+            ('reconciliation', '=', None),
+            ('account.type.receivable', '=', True),
+            ('debit', '>', 0),
+            ('maturity_date', '!=', None),
+            ('maturity_date', '<=', until),
+            ('party', '!=', None),
+            ], order=[('maturity_date', 'ASC'), ('id', 'ASC')])
+    entries = []
+    for line in lines:
+        origin = line.move.origin
+        if not isinstance(origin, Invoice) or not origin.contract:
+            continue
+        number = origin.contract.contract_number
+        if number in mandated:
+            continue
+        amount = line.payment_amount
+        if not amount or amount <= 0:
+            continue
+        entries.append({
+                'amount': amount,
+                'date': line.maturity_date,
+                'name': line.party.name,
+                'iban': payer_iban(line.party),
+                'remittance': f'Miete {month:02d}/{year} {number}',
+                })
+    total = sum((e['amount'] for e in entries), Decimal(0))
+    print(f'  Mietüberweisungen: {len(entries)} Buchungen, {total:.2f} EUR')
+    return entries
+
+
+def last_balance(journal):
+    Statement = Model.get('account.statement')
+    statements = Statement.find([
+            ('journal', '=', journal.id),
+            ('state', '!=', 'cancelled'),
+            ], order=[('date', 'DESC'), ('id', 'DESC')], limit=1)
+    return statements[0].end_balance if statements else Decimal(0)
+
+
+# ---------------------------------------------------------------------------
+# import
+# ---------------------------------------------------------------------------
+
+def import_statement(company, data, statement_id):
+    Statement = Model.get('account.statement')
+    wizard = Wizard('account.statement.import')
+    wizard.form.company = company
+    wizard.form.file_format = 'camt_053_001'
+    wizard.form.file_ = data
+    wizard.execute('import_')
+    statement, = Statement.find([('name', '=', statement_id)],
+        order=[('id', 'DESC')], limit=1)
+    print(f'  eingespielt Auszug {statement.name}: '
+        f'{len(statement.origins)} Herkünfte')
+    statement.click('apply_rules')
+    statement = Statement(statement.id)
+    open_origins = [o for o in statement.origins if not o.lines]
+    if open_origins:
+        for origin in open_origins:
+            print(f'  Hinweis    ohne Zeile: {origin.date:%d.%m.%Y} '
+                f'{origin.amount:.2f} {origin.description or ""}')
+        print('  Hinweis    Auszug bleibt im Entwurf - Zuordnung von Hand '
+            'im Client')
+        return statement
+    statement.click('validate_statement')
+    statement.click('post')
+    statement = Statement(statement.id)
+    print(f'  gebucht    Auszug {statement.name}: {len(statement.lines)} '
+        f'Zeilen, Endsaldo {statement.end_balance:.2f} EUR')
+    post_clearing_moves(statement)
+    return statement
+
+
+def post_clearing_moves(statement):
+    """Post the draft clearing moves of the payments of the statement, as
+    the cron cron_post_clearing_moves of account_payment_clearing does
+    after the posting delay (0 in demo_setup.py E8) - the demo has no
+    running cron."""
+    Move = Model.get('account.move')
+    PaymentGroup = Model.get('account.payment.group')
+    Payment = Model.get('account.payment')
+    moves = []
+    for line in statement.lines:
+        related = line.related_to
+        if isinstance(related, PaymentGroup):
+            payments = related.payments
+        elif isinstance(related, Payment):
+            payments = [related]
+        else:
+            continue
+        moves += [p.clearing_move for p in payments
+            if p.clearing_move and p.clearing_move.state == 'draft']
+    if moves:
+        Move.click(moves, 'post')
+        print(f'  gebucht    {len(moves)} Verrechnungsbuchungen der '
+            'Zahlungen')
+
+
+def run(company, kind, year, month, out, do_import):
+    StatementJournal = Model.get('account.statement.journal')
+    Statement = Model.get('account.statement')
+    until = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    journals = StatementJournal.find([
+            ('company', '=', company.id),
+            ('name', '=', STATEMENT_JOURNAL),
+            ])
+    if not journals:
+        print(f'ERROR: Kontoauszugsjournal "{STATEMENT_JOURNAL}" fehlt '
+            '(demo_setup.py E8).', file=sys.stderr)
+        sys.exit(1)
+    journal = journals[0]
+    statement_id = f'{year}-{month:02d}-{SUFFIX[kind]}'
+    if Statement.find([('journal', '=', journal.id),
+                ('name', '=', statement_id)]):
+        print(f'  Auszug {statement_id} ist vorhanden - nichts geschrieben '
+            f'(Exit-Code {EXIT_EXISTS}).')
+        sys.exit(EXIT_EXISTS)
+
+    folder = os.path.join(out, f'{year}-{month:02d}')
+    entries = pain_entries(folder, kind)
+    if kind == 'in':
+        entries += transfer_entries(company, year, month, until)
+    if not entries:
+        print('  keine Buchungen - kein Auszug')
+        return None
+    entries.sort(key=lambda e: (e['date'], -e['amount']))
+    for number, entry in enumerate(entries, 1):
+        entry['reference'] = f'{statement_id}-{number:04d}'
+    opening = last_balance(journal)
+    # 'iban' is a Python property of bank.account, not a field (proteus)
+    iban, = [n.number_compact for n in journal.bank_account.numbers
+        if n.type == 'iban'][:1]
+    created = datetime.datetime.combine(
+        max(e['date'] for e in entries), datetime.time(18, 0))
+    data = build_camt053(statement_id, created, iban, BANK_BIC,
+        journal.currency.code, opening, entries)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder,
+        f'camt.053_{year}-{month:02d}_{kind}.xml')
+    with open(path, 'wb') as file:
+        file.write(data)
+    total = sum((e['amount'] for e in entries), Decimal(0))
+    print(f'  Auszug {statement_id}: {len(entries)} Buchungen, Saldo '
+        f'{opening:.2f} + {total:.2f} = {opening + total:.2f} EUR')
+    print(f'  Datei      {path}')
+    if do_import:
+        import_statement(company, data, statement_id)
+    return path
+
+
+def main():
+    default_year = datetime.date.today().year - 1
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--database', required=True,
+        help='Tryton-Datenbankname')
+    parser.add_argument('--config', default=None,
+        help='Pfad zur trytond.conf')
+    parser.add_argument('--kind', required=True, choices=['in', 'out'],
+        help='in = Eingänge (Lastschriften, Mietüberweisungen), out = '
+        'Ausgänge (Überweisungen)')
+    parser.add_argument('--year', type=int, default=default_year,
+        help=f'Jahr (Default: {default_year})')
+    parser.add_argument('--month', type=int, required=True,
+        choices=range(1, 13), metavar='1-12', help='Monat')
+    parser.add_argument('--no-import', action='store_true',
+        help='nur die Datei schreiben, nicht einspielen')
+    parser.add_argument('--out', default=DEFAULT_OUT,
+        help=f'Ordner der pain- und camt-Dateien (Default: {DEFAULT_OUT})')
+    args = parser.parse_args()
+
+    title = 'Eingänge' if args.kind == 'in' else 'Ausgänge'
+    print(f'Datenbank:  {args.database}')
+    print(f'Auszug:     camt.053 {title}, {args.month:02d}/{args.year}'
+        + (' (ohne Import)' if args.no_import else ''))
+    cfg = config.set_trytond(database=args.database,
+        **({'config_file': args.config} if args.config else {}))
+    Company = Model.get('company.company')
+    companies = Company.find([])
+    if not companies:
+        print('ERROR: Keine Company in der Datenbank gefunden.',
+            file=sys.stderr)
+        sys.exit(1)
+    company = companies[0]
+    cfg._context['company'] = company.id
+    print()
+    try:
+        run(company, args.kind, args.year, args.month, args.out,
+            not args.no_import)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f'ERROR: {exc.__class__.__name__}: {exc}', file=sys.stderr)
+        sys.exit(1)
+    print('Fertig.')
+
+
+if __name__ == '__main__':
+    main()

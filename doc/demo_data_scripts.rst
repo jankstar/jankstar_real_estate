@@ -195,6 +195,20 @@ are given as day and month of the start year.
 
       python tests/demo_sepa.py --database <db> --kind payable --year 2025 --month 1
 
+``tests/demo_camt.py``
+   Simulated bank: reads the pain files of the month like a bank and
+   writes a camt.053 of the current account - ``--kind in`` the credits
+   of the direct debit runs and the rent transfers of the tenants without
+   mandate (contract number in the remittance information), ``--kind
+   out`` the debits of the transfer runs. The opening balance is the
+   closing balance of the last statement. By default the statement is
+   imported, the rules are applied, it is validated and posted, and the
+   clearing moves of the payments are posted (``--no-import``: file
+   only). A statement that exists already is not written again (exit
+   code 3)::
+
+      python tests/demo_camt.py --database <db> --kind in --year 2025 --month 1
+
 ``tests/demo_billing_unit.py``
    Requires ``demo_immo.py``. Creates two billing units per property:
    *Kalte Betriebskosten* (measurement- and consumption-based settlement
