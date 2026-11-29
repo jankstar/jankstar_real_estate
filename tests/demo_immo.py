@@ -148,6 +148,8 @@ STAFF_USERS = [
         'real_estate.group_real_estate_admin',
         'real_estate.group_real_estate_object',
         'account.group_account',
+        'account_payment.group_payment',
+        'account_statement.group_statement',
         'party.group_party_admin',
         ]),
     ('hausmeister_1', 'Hausmeister 1', [

@@ -66,7 +66,12 @@ are given as day and month of the start year.
    ``DE19100500001234567891``, each with the account number as a second
    number of type *Other*; found by BIC and IBAN) and the names of the
    company accounts 2740/2741/2742/2750/2790 after the house bank (only
-   while they carry the template name, with *Override Template*). Sets
+   while they carry the template name, with *Override Template*), the
+   payment setup (step E8: account journals BSK and ZV, statement journals
+   for the current and the deposit account, SEPA payment journals for
+   transfers and direct debits with the clearing accounts 2741/2742, the
+   test creditor identifier ``DE98ZZZ09999999999`` and the statement rules
+   10–50). Sets
    only empty fields, creates only what is missing; a different existing
    value is kept and shown as a hint. Exit code 0 = something created or
    set, 3 = everything exists::
@@ -88,8 +93,8 @@ are given as day and month of the start year.
    from 01.01. of the start year) - the basis of the task responsibility by party role
    (see `Tasks, Processes and Handover Reports <tasks.rst>`__). Right after
    the employees it creates the users ``verwalter_1`` (groups *Real Estate
-   Administration*, *Real Estate Object*, *Accounting*, *Party
-   Administration*) and ``hausmeister_1`` (*Real Estate View*, *Real
+   Administration*, *Real Estate Object*, *Accounting*, *Payment*,
+   *Statement*, *Party Administration*) and ``hausmeister_1`` (*Real Estate View*, *Real
    Estate Object*) with their employee, the company and the language
    German (only if loaded as translatable), groups by XML-ID, **without
    password** - set it by hand before logging in (hint at the end). An

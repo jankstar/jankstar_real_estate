@@ -80,13 +80,31 @@ Ablauf:
         (template_override), damit "Kontenplan aktualisieren" den Namen
         behält. Fehlt ein Konto (Kontenplan vor der Erweiterung angelegt),
         nur ein Hinweis.
+    E8  Zahlungsverkehr (specs/spezifikation-zahlungsverkehr.md, Block Q10):
+        Buchungsjournale "Bank Berliner Sparkasse" (BSK, Kontoauszug) und
+        "Zahlungsverkehr" (ZV, Allgemein); Kontoauszugsjournale
+        "Berliner Sparkasse – Girokonto" (2740, Giro-IBAN) und
+        "... – Festgeldkonto" (2750, Festgeld-IBAN), Prüfung Saldo;
+        Zahlungsjournale "SEPA-Überweisung Berliner Sparkasse"
+        (Verrechnungskonto 2741) und "SEPA-Lastschrift Berliner Sparkasse"
+        (2742), beide mit pain.001.001.03 / pain.008.001.02 (der Standard
+        verlangt bei SEPA beide Formate), Verfahren SEPA,
+        Giro-IBAN, Sammelbuchung, Entgelt SLEV, Verrechnungsjournal ZV,
+        Buchungsverzögerung 0; Gläubiger-ID DE98ZZZ09999999999
+        (Test-Gläubiger-ID der Bundesbank) an der Partei der Gesellschaft;
+        Auszugsregeln R1 Zahlungslauf (PmtInfId), R2 Einzelzahlung
+        (EndToEndId außer NOTPROVIDED), R3 Miete Vertragsnummer
+        (Verwendungszweck), R4a/R4b Partei über die IBAN (Gutschrift /
+        Belastung). Vorhanden: Journale über Code bzw. Name, Regeln über
+        den Namen; ein abweichender Wert bleibt (Hinweis).
     Der Benutzer admin wird nicht geändert.
 
     Datensätze aus den Daten-XML werden über ihre XML-ID gesucht
     (ir.model.data), Konten über ihre Nummer (code) in der Gesellschaft,
     Steuerregeln über ihre Vorlage, die Währung über den Code EUR, die
     Sprache über den Code de, Cron-Aufträge über ihre Aufgabe (task), die
-    Bank über die BIC, Bankkonten über die IBAN.
+    Bank über die BIC, Bankkonten über die IBAN, Journale über Code bzw.
+    Name, Auszugsregeln über den Namen.
 
 Verwendung:
     python tests/demo_setup.py --database <Datenbankname> [--config <trytond.conf>] [--year <Startjahr>]
@@ -109,6 +127,7 @@ Exit-Codes:
 import argparse
 import datetime
 import sys
+from decimal import Decimal
 
 from proteus import Model, config
 
@@ -285,6 +304,42 @@ BANK_LEDGER_ACCOUNTS = [
         'Berliner Sparkasse – Transferkonto Eingang (Lastschrift)'),
     ('2750', 'Festgeld / Termingeld', 'Berliner Sparkasse – Festgeldkonto'),
     ('2790', 'Geldtransit', 'Geldtransit (allgemein)'),
+    ]
+
+# E8: payment and statement journals (specs/spezifikation-zahlungsverkehr.md)
+STATEMENT_ACCOUNT_JOURNAL = ('BSK', 'Bank Berliner Sparkasse', 'statement')
+CLEARING_ACCOUNT_JOURNAL = ('ZV', 'Zahlungsverkehr', 'general')
+# (name, account, IBAN of the bank account)
+STATEMENT_JOURNALS = [
+    ('Berliner Sparkasse – Girokonto', '2740', 'DE46100500001234567890'),
+    ('Berliner Sparkasse – Festgeldkonto', '2750', 'DE19100500001234567891'),
+    ]
+STATEMENT_VALIDATION = 'balance'
+# (name, clearing account); the standard requires both flavors on every
+# SEPA journal, the direction follows from the use and the clearing account
+PAYMENT_JOURNALS = [
+    ('SEPA-Überweisung Berliner Sparkasse', '2741'),
+    ('SEPA-Lastschrift Berliner Sparkasse', '2742'),
+    ]
+PAYMENT_PAYABLE_FLAVOR = 'pain.001.001.03'
+PAYMENT_RECEIVABLE_FLAVOR = 'pain.008.001.02'
+PAYMENT_IBAN = 'DE46100500001234567890'
+PAYMENT_CHARGE_BEARER = 'SLEV'
+# test creditor identifier of the Deutsche Bundesbank
+CREDITOR_IDENTIFIER = 'DE98ZZZ09999999999'
+# statement rules of the current account, applied in this order:
+# (sequence, name, information key, regular expression, amount low, high)
+STATEMENT_RULES = [
+    (10, 'Zahlungslauf', 'camt_payment_information_identification',
+        r'(?P<payment_group>.+)', None, None),
+    (20, 'Einzelzahlung', 'camt_end_to_end_identification',
+        r'^(?!NOTPROVIDED$)(?P<payment>.+)$', None, None),
+    (30, 'Miete Vertragsnummer', 'camt_remittance_information',
+        r'(?P<contract>\b[0-9A-Za-z]+-\d+-\d+\b)', '0.01', None),
+    (40, 'Gutschrift Partei über IBAN', 'camt_debtor_iban',
+        r'(?P<bank_account>.+)', '0.01', None),
+    (50, 'Belastung Partei über IBAN', 'camt_creditor_iban',
+        r'(?P<bank_account>.+)', None, '-0.01'),
     ]
 
 START_YEAR = datetime.date.today().year - 1
@@ -912,6 +967,164 @@ def setup_bank(company):
 
 
 # ---------------------------------------------------------------------------
+# E8
+# ---------------------------------------------------------------------------
+
+def _text(value):
+    if hasattr(value, 'rec_name'):
+        return label(value)
+    return '-' if value in (None, '') else str(value)
+
+
+def _same(current, value):
+    if hasattr(value, 'id'):
+        return current is not None and current.id == value.id
+    return current == value
+
+
+def ensure_record(Model, domain, values, text):
+    """Record found by the domain or created with the values. Of an
+    existing record only empty fields are set; a different value stays and
+    is shown as a hint. Returns the record."""
+    found = Model.find(domain)
+    if not found:
+        record = Model()
+        for field, value in values.items():
+            setattr(record, field, value)
+        record.save()
+        report('angelegt', text)
+        return Model(record.id)
+    record = found[0]
+    changed = []
+    for field, value in values.items():
+        current = getattr(record, field)
+        if current in (None, '') and value not in (None, ''):
+            setattr(record, field, value)
+            changed.append(field)
+        elif not _same(current, value):
+            report('Hinweis', f'{text}: {field} = {_text(current)} '
+                f'(Vorgabe {_text(value)}, unverändert)')
+    if changed:
+        record.save()
+        report('gesetzt', f'{text}: ' + ', '.join(changed))
+    else:
+        report('vorhanden', text)
+    return Model(record.id)
+
+
+def setup_payment(company):
+    print('E8 Zahlungsverkehr')
+    Journal = Model.get('account.journal')
+    StatementJournal = Model.get('account.statement.journal')
+    PaymentJournal = Model.get('account.payment.journal')
+    Number = Model.get('bank.account.number')
+    Currency = Model.get('currency.currency')
+    Company = Model.get('company.company')
+    Party = Model.get('party.party')
+    Identifier = Model.get('party.identifier')
+    Rule = Model.get('account.statement.rule')
+    RuleInformation = Model.get('account.statement.rule.information')
+    RuleLine = Model.get('account.statement.rule.line')
+    Information = Model.get('account.statement.origin.information')
+
+    currency, = Currency.find([('code', '=', BANK_CURRENCY)])
+
+    def iban_number(iban):
+        numbers = Number.find([
+                ('type', '=', 'iban'),
+                ('number_compact', '=', iban),
+                ])
+        if not numbers:
+            fail(f'E8: Bankkonto mit der IBAN {iban} fehlt (E7).')
+        return numbers[0]
+
+    # account journals
+    journals = {}
+    for code, name, type_ in [STATEMENT_ACCOUNT_JOURNAL,
+            CLEARING_ACCOUNT_JOURNAL]:
+        journals[code] = ensure_record(Journal, [('code', '=', code)],
+            {'name': name, 'code': code, 'type': type_},
+            f'Journal {code} {name}')
+
+    # statement journals
+    statement_journals = []
+    for name, code, iban in STATEMENT_JOURNALS:
+        statement_journals.append(ensure_record(StatementJournal, [
+                    ('company', '=', company.id),
+                    ('name', '=', name),
+                    ], {
+                    'name': name,
+                    'company': Company(company.id),
+                    'journal': Journal(journals[
+                            STATEMENT_ACCOUNT_JOURNAL[0]].id),
+                    'currency': currency,
+                    'account': account(code, company),
+                    'bank_account': Model.get('bank.account')(
+                        iban_number(iban).account.id),
+                    'validation': STATEMENT_VALIDATION,
+                    }, f'Kontoauszugsjournal {name} ({code})'))
+
+    # creditor identifier of the company (needed for direct debits)
+    party = Party(company.party.id)
+    if party.sepa_creditor_identifier_used:
+        if party.sepa_creditor_identifier_used == CREDITOR_IDENTIFIER:
+            report('vorhanden', f'Gläubiger-ID {CREDITOR_IDENTIFIER}')
+        else:
+            report('Hinweis', 'Gläubiger-ID '
+                f'{party.sepa_creditor_identifier_used} (Vorgabe '
+                f'{CREDITOR_IDENTIFIER}, unverändert)')
+    else:
+        Identifier(party=Party(party.id), type='eu_at_02',
+            code=CREDITOR_IDENTIFIER).save()
+        report('angelegt', f'Gläubiger-ID {CREDITOR_IDENTIFIER} an der '
+            f'Partei {party.rec_name}')
+
+    # payment journals
+    giro = iban_number(PAYMENT_IBAN)
+    for name, code in PAYMENT_JOURNALS:
+        ensure_record(PaymentJournal, [
+                ('company', '=', company.id),
+                ('name', '=', name),
+                ], {
+                'name': name,
+                'company': Company(company.id),
+                'currency': currency,
+                'process_method': 'sepa',
+                'sepa_bank_account_number': Number(giro.id),
+                'sepa_payable_flavor': PAYMENT_PAYABLE_FLAVOR,
+                'sepa_receivable_flavor': PAYMENT_RECEIVABLE_FLAVOR,
+                'sepa_batch_booking': True,
+                'sepa_charge_bearer': PAYMENT_CHARGE_BEARER,
+                'clearing_account': account(code, company),
+                'clearing_journal': Journal(
+                    journals[CLEARING_ACCOUNT_JOURNAL[0]].id),
+                'clearing_posting_delay': datetime.timedelta(0),
+                }, f'Zahlungsjournal {name} (Verrechnungskonto {code})')
+
+    # statement rules of the current account (parent saved first, the
+    # information rules and lines separately - proteus pattern)
+    giro_journal = statement_journals[0]
+    for sequence, name, key, regex, low, high in STATEMENT_RULES:
+        if Rule.find([('company', '=', company.id), ('name', '=', name)]):
+            report('vorhanden', f'Auszugsregel {sequence} {name}')
+            continue
+        information, = Information.find([('name', '=', key)])
+        rule = Rule(name=name, sequence=sequence)
+        rule.company = Company(company.id)
+        rule.journal = StatementJournal(giro_journal.id)
+        if low is not None:
+            rule.amount_low = Decimal(low)
+        if high is not None:
+            rule.amount_high = Decimal(high)
+        rule.save()
+        RuleInformation(rule=Rule(rule.id),
+            key=Information(information.id), char=regex).save()
+        RuleLine(rule=Rule(rule.id), amount='pending').save()
+        report('angelegt', f'Auszugsregel {sequence} {name}: {key} '
+            f'{regex}')
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -948,6 +1161,7 @@ def main():
         sequences = setup_sequences(company)
         setup_fiscalyears(company, sequences)
         setup_bank(company)
+        setup_payment(company)
     except SystemExit:
         raise
     except Exception as exc:
