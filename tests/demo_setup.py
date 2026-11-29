@@ -92,11 +92,13 @@ Ablauf:
         Giro-IBAN, Sammelbuchung, Entgelt SLEV, Verrechnungsjournal ZV,
         Buchungsverzögerung 0; Gläubiger-ID DE98ZZZ09999999999
         (Test-Gläubiger-ID der Bundesbank) an der Partei der Gesellschaft;
-        Auszugsregeln R1 Zahlungslauf (PmtInfId), R2 Einzelzahlung
-        (EndToEndId außer NOTPROVIDED), R3 Miete Vertragsnummer
-        (Verwendungszweck), R4a/R4b Partei über die IBAN (Gutschrift /
-        Belastung). Vorhanden: Journale über Code bzw. Name, Regeln über
-        den Namen; ein abweichender Wert bleibt (Hinweis).
+        Auszugsregeln 10 Zahlungslauf (MsgId = SEPA-ID der Zahlungsgruppe),
+        30 Miete Vertragsnummer (Verwendungszweck), 40/50 Partei über die
+        IBAN (Gutschrift / Belastung). Vorhanden: Journale über Code bzw.
+        Name, Regeln über den Namen; ein abweichender Wert bleibt (Hinweis),
+        außer Regel 10 mit dem Schlüssel einer früheren Fassung (PmtInfId),
+        die korrigiert wird; eine vorhandene Regel "Einzelzahlung" (frühere
+        Fassung) nur als Hinweis.
     Der Benutzer admin wird nicht geändert.
 
     Datensätze aus den Daten-XML werden über ihre XML-ID gesucht
@@ -325,15 +327,21 @@ PAYMENT_PAYABLE_FLAVOR = 'pain.001.001.03'
 PAYMENT_RECEIVABLE_FLAVOR = 'pain.008.001.02'
 PAYMENT_IBAN = 'DE46100500001234567890'
 PAYMENT_CHARGE_BEARER = 'SLEV'
+# rule 10 of an earlier version (key of the PmtInfId) - corrected; the
+# former rule 'Einzelzahlung' is only reported
+STATEMENT_RULE_OLD_KEYS = {'Zahlungslauf': 'camt_payment_information_identification'}
+STATEMENT_RULES_OBSOLETE = ['Einzelzahlung']
 # test creditor identifier of the Deutsche Bundesbank
 CREDITOR_IDENTIFIER = 'DE98ZZZ09999999999'
 # statement rules of the current account, applied in this order:
 # (sequence, name, information key, regular expression, amount low, high)
+# The payment group is found by its SEPA id = MsgId of the pain message
+# (account.payment.group.search_rec_name); the PmtInfId is a UUID per
+# payment block and the EndToEndId the id of the payment, neither is found
+# by the standard rules (no rule on them).
 STATEMENT_RULES = [
-    (10, 'Zahlungslauf', 'camt_payment_information_identification',
+    (10, 'Zahlungslauf', 'camt_message_identification',
         r'(?P<payment_group>.+)', None, None),
-    (20, 'Einzelzahlung', 'camt_end_to_end_identification',
-        r'^(?!NOTPROVIDED$)(?P<payment>.+)$', None, None),
     (30, 'Miete Vertragsnummer', 'camt_remittance_information',
         r'(?P<contract>\b[0-9A-Za-z]+-\d+-\d+\b)', '0.01', None),
     (40, 'Gutschrift Partei über IBAN', 'camt_debtor_iban',
@@ -1105,10 +1113,28 @@ def setup_payment(company):
     # information rules and lines separately - proteus pattern)
     giro_journal = statement_journals[0]
     for sequence, name, key, regex, low, high in STATEMENT_RULES:
-        if Rule.find([('company', '=', company.id), ('name', '=', name)]):
-            report('vorhanden', f'Auszugsregel {sequence} {name}')
-            continue
         information, = Information.find([('name', '=', key)])
+        rules = Rule.find([('company', '=', company.id), ('name', '=', name)])
+        if rules:
+            rule, = rules[:1]
+            irules = list(rule.information_rules)
+            old_key = STATEMENT_RULE_OLD_KEYS.get(name)
+            if (len(irules) == 1 and old_key
+                    and irules[0].key.name == old_key):
+                irule = RuleInformation(irules[0].id)
+                irule.key = Information(information.id)
+                irule.char = regex
+                irule.save()
+                report('gesetzt', f'Auszugsregel {sequence} {name}: {key} '
+                    f'{regex} (statt {old_key})')
+            elif [(i.key.name, i.char) for i in irules] != [(key, regex)]:
+                report('Hinweis', f'Auszugsregel {sequence} {name}: '
+                    'Informationsregeln ' + ', '.join(
+                        f'{i.key.name} {i.char}' for i in irules)
+                    + f' (Vorgabe {key} {regex}, unverändert)')
+            else:
+                report('vorhanden', f'Auszugsregel {sequence} {name}')
+            continue
         rule = Rule(name=name, sequence=sequence)
         rule.company = Company(company.id)
         rule.journal = StatementJournal(giro_journal.id)
@@ -1122,6 +1148,10 @@ def setup_payment(company):
         RuleLine(rule=Rule(rule.id), amount='pending').save()
         report('angelegt', f'Auszugsregel {sequence} {name}: {key} '
             f'{regex}')
+    for name in STATEMENT_RULES_OBSOLETE:
+        if Rule.find([('company', '=', company.id), ('name', '=', name)]):
+            report('Hinweis', f'Auszugsregel {name} wird nicht mehr '
+                'verwendet (findet keine Zahlung) - bitte von Hand löschen')
 
 
 # ---------------------------------------------------------------------------

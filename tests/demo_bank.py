@@ -24,9 +24,10 @@ Ablauf:
         und "Gewerbemieter N" mit ungeradem N. Sie erhalten ein Bankkonto
         und je Vertrag, in dem sie Vertragspartner sind (nicht Entwurf,
         nicht storniert), ein SEPA-Mandat: Kennung = Vertragsnummer, Typ
-        wiederkehrend, Schema CORE, Unterschrift = Vertragsbeginn, Konto =
-        IBAN des Mieters, Adresse = erste Adresse der Partei, Zustand
-        gültig (Standard: beantragen, bestätigen).
+        wiederkehrend, immer RCUR (ein Zahlungsblock je Lastschriftlauf),
+        Schema CORE, Unterschrift = Vertragsbeginn, Konto = IBAN des
+        Mieters, Adresse = erste Adresse der Partei, Zustand gültig
+        (Standard: beantragen, bestätigen).
     Die übrigen Mieter (gerades N) bleiben ohne Bankverbindung; sie
     überweisen die Miete mit der Vertragsnummer im Verwendungszweck
     (simulierte Bank, demo_sepa.py).
@@ -45,7 +46,7 @@ Verwendung:
     python tests/demo_bank.py --database <Datenbankname> [--config <trytond.conf>]
 
 Exit-Codes:
-    0 = etwas angelegt, 1 = Fehler, 2 = falscher Aufruf (argparse),
+    0 = etwas angelegt oder gesetzt, 1 = Fehler, 2 = falscher Aufruf (argparse),
     3 = alles vorhanden, nichts angelegt (EXIT_EXISTS; demo_run.py zeigt
     den Schritt als "übersprungen").
 """
@@ -111,7 +112,8 @@ class Report:
     """Collects the result of every record."""
 
     def __init__(self):
-        self.counts = {'angelegt': 0, 'vorhanden': 0, 'Hinweis': 0}
+        self.counts = {'angelegt': 0, 'gesetzt': 0, 'vorhanden': 0,
+            'Hinweis': 0}
 
     def __call__(self, status, text):
         self.counts[status] += 1
@@ -270,12 +272,20 @@ def setup_debit_payers(company, banks, currency):
                 ], order=[('start_date', 'ASC'), ('id', 'ASC')])
         for contract in contracts:
             identification = contract.contract_number
-            if Mandate.find([
+            mandates = Mandate.find([
                     ('company', '=', company.id),
                     ('identification', '=', identification),
-                    ]):
-                report('vorhanden', f'{party.rec_name}: Mandat '
-                    f'{identification}')
+                    ])
+            if mandates:
+                if not mandates[0].sequence_type_rcur:
+                    mandate = mandates[0]
+                    mandate.sequence_type_rcur = True
+                    mandate.save()
+                    report('gesetzt', f'{party.rec_name}: Mandat '
+                        f'{identification} immer RCUR')
+                else:
+                    report('vorhanden', f'{party.rec_name}: Mandat '
+                        f'{identification}')
                 continue
             mandate = Mandate()
             mandate.company = Company(company.id)
@@ -286,6 +296,8 @@ def setup_debit_payers(company, banks, currency):
             mandate.type = MANDATE_TYPE
             mandate.scheme = MANDATE_SCHEME
             mandate.signature_date = contract.start_date
+            # always RCUR: one payment block per direct debit run
+            mandate.sequence_type_rcur = True
             mandate.save()
             mandate.click('request')
             mandate.click('validate_mandate')
@@ -333,7 +345,7 @@ def main():
 
     counts = report.counts
     print('\nErgebnis: ' + ', '.join(f'{v} {k}' for k, v in counts.items()))
-    if not counts['angelegt']:
+    if not counts['angelegt'] and not counts['gesetzt']:
         print('Alles vorhanden, nichts angelegt '
             f'(Exit-Code {EXIT_EXISTS}).')
         sys.exit(EXIT_EXISTS)

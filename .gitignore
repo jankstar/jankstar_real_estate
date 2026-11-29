@@ -71,3 +71,6 @@ Kontenplan.md
 specs/
 20250505_python_post_logincheck_tablefile_cubefile.pdf
 *Mietspiegel*.pdf
+
+# SEPA files of the demo payment runs (tests/demo_sepa.py, tests/demo_camt.py)
+tests/sepa/

@@ -182,6 +182,19 @@ are given as day and month of the start year.
 
       python tests/demo_bank.py --database <db> [--config trytond.conf]
 
+``tests/demo_sepa.py``
+   SEPA payment runs of one month, as a user in the client (payments,
+   submit/approve, wizard *Process Payments*): ``--kind payable`` pays the
+   open payables of the moves up to the end of the month (pain.001,
+   execution at the end of the month), ``--kind receivable`` collects the
+   rent receivables due in the month of the contracts with a mandate
+   (pain.008, mandate of the contract). All payments of a run have one
+   date, so every group has one payment block (batch booking). The SEPA
+   message is written to ``tests/sepa/<YYYY-MM>/``; a second run pays
+   nothing twice::
+
+      python tests/demo_sepa.py --database <db> --kind payable --year 2025 --month 1
+
 ``tests/demo_billing_unit.py``
    Requires ``demo_immo.py``. Creates two billing units per property:
    *Kalte Betriebskosten* (measurement- and consumption-based settlement
