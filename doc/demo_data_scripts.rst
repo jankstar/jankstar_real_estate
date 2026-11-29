@@ -167,6 +167,21 @@ are given as day and month of the start year.
 
       python tests/demo_contracts.py --database <db> [--config trytond.conf] [--year 2025]
 
+``tests/demo_bank.py``
+   Needs ``demo_setup.py`` (house bank, payment setup), ``demo_kreditor.py``
+   and ``demo_contracts.py``; step ``bank`` after ``contracts``. Creates
+   the counterpart banks (Berliner Sparkasse, Postbank, DKB, Deutsche Bank
+   with BIC and party role *Banks*), a bank account with a fictitious but
+   valid IBAN for every creditor (for the SEPA transfers) and for every
+   second tenant (*Mieter N* / *Gewerbemieter N* with odd N), and for
+   those tenants a validated recurrent CORE SEPA mandate per contract
+   (identification = contract number, signature = contract start). The
+   other tenants have no bank account and pay by transfer with the
+   contract number in the remittance information. Creates only what is
+   missing; exit code 3 = everything exists::
+
+      python tests/demo_bank.py --database <db> [--config trytond.conf]
+
 ``tests/demo_billing_unit.py``
    Requires ``demo_immo.py``. Creates two billing units per property:
    *Kalte Betriebskosten* (measurement- and consumption-based settlement

@@ -20,7 +20,7 @@ Voraussetzungen (von Hand):
 
 Ablauf (Schrittnamen für --only/--skip):
     Einstellungen: setup (demo_setup.py)
-    Stammdaten:    kreditor, immo, contracts, billing_unit
+    Stammdaten:    kreditor, immo, contracts, bank, billing_unit
     je Monat von --from bis --to, Monat für Monat:
                    contract_moves, invoices, payment
                    (jeweils mit --year/--month des Monats)
@@ -64,7 +64,7 @@ Wiederholbarkeit:
     ("... existiert bereits. Abbruch (Exit-Code 3).") - demo_run.py zeigt
     den Schritt als übersprungen und läuft weiter. Ein erneuter Lauf, z. B.
     für weitere Monate, geht daher ohne --skip; die Stammdaten mit
-    --skip setup,kreditor,immo,contracts,billing_unit auszulassen, bleibt möglich
+    --skip setup,kreditor,immo,contracts,bank,billing_unit auszulassen, bleibt möglich
     (spart die Verbindungen). Die Monatsschritte sind wiederholbar: contract_moves bucht nichts
     doppelt, invoices überspringt vorhandene Rechnungen, payment zahlt nur
     offene Posten. rent_survey überspringt vorhandene Zuordnungen,
@@ -79,7 +79,7 @@ Beispiele (Startjahr 2025):
     python tests/demo_run.py --database demo
     python tests/demo_run.py --database demo --to 2025-03
     python tests/demo_run.py --database demo --from 2025-04 --to 2025-06 \\
-        --skip setup,kreditor,immo,contracts,billing_unit,rent_survey
+        --skip setup,kreditor,immo,contracts,bank,billing_unit,rent_survey
     python tests/demo_run.py --database demo --dry-run
 """
 
@@ -99,7 +99,8 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 EXIT_EXISTS = 3
 STATUS = {0: 'ok', EXIT_EXISTS: 'übersprungen (Daten vorhanden)'}
 
-MASTER_STEPS = ['setup', 'kreditor', 'immo', 'contracts', 'billing_unit']
+MASTER_STEPS = ['setup', 'kreditor', 'immo', 'contracts', 'bank',
+    'billing_unit']
 MONTH_STEPS = ['contract_moves', 'invoices', 'payment']
 FINAL_STEPS = ['rent_survey', 'modernisation']
 ALL_STEPS = MASTER_STEPS + MONTH_STEPS + FINAL_STEPS
@@ -110,6 +111,7 @@ SCRIPTS = {
     'kreditor': ('demo_kreditor.py', False),
     'immo': ('demo_immo.py', True),
     'contracts': ('demo_contracts.py', True),
+    'bank': ('demo_bank.py', False),
     'billing_unit': ('demo_billing_unit.py', True),
     'contract_moves': ('demo_contract_moves.py', None),
     'invoices': ('demo_invoices.py', None),
