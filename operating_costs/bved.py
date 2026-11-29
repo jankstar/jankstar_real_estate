@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 """BVED interface: service provider configuration, object number mapping,
 and the export/import runs that exchange fixed-width records (see
 bved_records.py) with an external Messdienstleister for operating-cost

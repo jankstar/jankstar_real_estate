@@ -27123,3 +27123,7 @@ msgstr "Erwartet"
 msgctxt "model:ir.action,name:report_oc_reconciliation_de"
 msgid "Operating Cost Reconciliation (de)"
 msgstr "Betriebskostenabstimmung (de)"
+
+msgctxt "model:ir.message,text:msg_statement_line_other_payer"
+msgid "Paid by \"%(payer)s\" for the contractual partner \"%(partner)s\""
+msgstr "Gezahlt von „%(payer)s“ für den Vertragspartner „%(partner)s“"

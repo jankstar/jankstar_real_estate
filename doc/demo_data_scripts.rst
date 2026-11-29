@@ -59,7 +59,14 @@ are given as day and month of the start year.
    term types and cost types, process templates of the commercial lease
    agreement, task rules (active, company), cron tasks, company of the
    daily cron, term type ↔ contract type, strict sequences and fiscal
-   years from the start year to start year + 2 with monthly periods. Sets
+   years from the start year to start year + 2 with monthly periods, the
+   house bank *Berliner Sparkasse* (party with role *Banks*, BIC
+   ``BELADEBEXXX``) and two EUR bank accounts of the company party (current
+   account ``DE46100500001234567890``, fixed-term deposit account
+   ``DE19100500001234567891``, each with the account number as a second
+   number of type *Other*; found by BIC and IBAN) and the names of the
+   company accounts 2740/2741/2742/2750/2790 after the house bank (only
+   while they carry the template name, with *Override Template*). Sets
    only empty fields, creates only what is missing; a different existing
    value is kept and shown as a hint. Exit code 0 = something created or
    set, 3 = everything exists::

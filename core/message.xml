@@ -1723,5 +1723,8 @@ Increase %(increase)s: rent %(old)s → %(new)s from %(valid_from)s</field>
             <field name="text">"%(name)s": the following operating cost documents with lines on its settlement units are not confirmed yet:
 %(details)s</field>
         </record>
+        <record model="ir.message" id="msg_statement_line_other_payer">
+            <field name="text">Paid by "%(payer)s" for the contractual partner "%(partner)s"</field>
+        </record>
     </data>
 </tryton>

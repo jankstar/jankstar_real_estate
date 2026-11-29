@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 """Fixed-width (de)serialization for the BVED / ARGE FHW "Standard-Datenaustausch"
 Version 3.10 (see rechercheergebnis-bved-schnittstelle.md for the full field
 tables this module transcribes). Pure Python, no Tryton dependency, so it can

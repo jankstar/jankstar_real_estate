@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 'Comparative rent (§§ 558-558b BGB) - procedure of the adjustment run (spezifikation-anpassungslauf.md 10)'
 import datetime
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal

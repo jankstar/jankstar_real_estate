@@ -759,6 +759,13 @@
             <field name="statement">balance</field>
             <field name="assets" eval="True"/>
         </record>
+        <record id="wowi_type_u_279" model="account.account.type.template">
+            <field name="name">Geldtransit</field>
+            <field name="parent" ref="wowi_type_g_27"/>
+            <field eval="10" name="sequence"/>
+            <field name="statement">balance</field>
+            <field name="assets" eval="True"/>
+        </record>
         <record id="wowi_type_g_28" model="account.account.type.template">
             <field name="name">Bausparguthaben</field>
             <field name="parent" ref="wowi_type_k2"/>

@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 '''Operating cost assignment (Betriebskostenzuordnung): the postings on the
 accounts of the cost types with a property are assigned to settlement
 units, contracts or the owner - specification:

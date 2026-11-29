@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 # rebuild: 'python setup.py sdist bdist_wheel'
 import io
 import os

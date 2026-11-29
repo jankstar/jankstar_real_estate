@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 '''Operating cost reclassification (Kostenumbuchung) from the property to the
 rental objects - pure functions (spezifikation-betriebskostenzuordnung.md
 6.5, E22/E27/E29)'''

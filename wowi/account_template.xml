@@ -990,6 +990,37 @@
             <field name="code">2740</field>
             <field name="type" ref="wowi_type_u_274"/>
         </record>
+        <record id="wowi_account_2741" model="account.account.template">
+            <field name="name">Bank – Transferkonto Ausgang (Zahlungsausgang)</field>
+            <field name="parent" ref="wowi_view_u_274"/>
+            <field name="code">2741</field>
+            <field name="type" ref="wowi_type_u_274"/>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="wowi_account_2742" model="account.account.template">
+            <field name="name">Bank – Transferkonto Eingang (Lastschrift)</field>
+            <field name="parent" ref="wowi_view_u_274"/>
+            <field name="code">2742</field>
+            <field name="type" ref="wowi_type_u_274"/>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="wowi_account_2750" model="account.account.template">
+            <field name="name">Festgeld / Termingeld</field>
+            <field name="parent" ref="wowi_view_u_274"/>
+            <field name="code">2750</field>
+            <field name="type" ref="wowi_type_u_274"/>
+        </record>
+        <record id="wowi_view_u_279" model="account.account.template">
+            <field name="name">Geldtransit</field>
+            <field name="parent" ref="wowi_view_g_27"/>
+        </record>
+        <record id="wowi_account_2790" model="account.account.template">
+            <field name="name">Geldtransit</field>
+            <field name="parent" ref="wowi_view_u_279"/>
+            <field name="code">2790</field>
+            <field name="type" ref="wowi_type_u_279"/>
+            <field name="reconcile" eval="True"/>
+        </record>
         <record id="wowi_view_g_28" model="account.account.template">
             <field name="name">Bausparguthaben</field>
             <field name="parent" ref="wowi_view_k2"/>

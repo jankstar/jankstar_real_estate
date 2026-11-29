@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 """
 Einstellungen einer neuen Datenbank für die Demodaten herstellen.
 
@@ -55,12 +58,35 @@ Ablauf:
         12 Monatsperioden (Standard create_period). Ein vorhandenes
         Geschäftsjahr bleibt; fehlen ihm Perioden oder Rechnungsnummernkreise,
         werden sie ergänzt.
+    E7  Hausbank und Bankkonten der Gesellschaft (Standardmodul bank):
+        Partei "Berliner Sparkasse" (Sprache Deutsch, Adresse mit Land DE,
+        Partei-Rolle "Banks", party_role_number_bank, Nummer 50000), Bank
+        mit BIC BELADEBEXXX (BLZ 10050000 steckt in der IBAN, bank hat kein
+        Feld dafür) und zwei Bankkonten in EUR mit der Partei der
+        Gesellschaft als Inhaber: Girokonto (IBAN DE46 1005 0000 1234 5678 90,
+        Kontonummer 1234567890) und Festgeldkonto (IBAN
+        DE19 1005 0000 1234 5678 91, Kontonummer 1234567891); die
+        Kontonummer als zweite Nummer vom Typ "Sonstige". bank.account hat
+        kein Feld für Bezeichnung und Kontoart, sie erscheinen nur in der
+        Ausgabe. Vorhanden ist die Bank über die BIC, ein Konto über die
+        IBAN; fehlt einem vorhandenen Konto der Inhaber oder die
+        Kontonummer, wird sie ergänzt.
+        Sachkonten der Bank in der Gesellschaft (Vorlage WoWi, Untergruppen
+        274/279): 2740 "Berliner Sparkasse – Girokonto (Hauptkonto)", 2741
+        "... – Transferkonto Ausgang (DTA / SEPA)", 2742 "... –
+        Transferkonto Eingang (Lastschrift)", 2750 "... – Festgeldkonto",
+        2790 "Geldtransit (allgemein)" - nur solange das Konto noch den
+        Namen der Vorlage trägt, mit "Vorlage überschreiben"
+        (template_override), damit "Kontenplan aktualisieren" den Namen
+        behält. Fehlt ein Konto (Kontenplan vor der Erweiterung angelegt),
+        nur ein Hinweis.
     Der Benutzer admin wird nicht geändert.
 
     Datensätze aus den Daten-XML werden über ihre XML-ID gesucht
     (ir.model.data), Konten über ihre Nummer (code) in der Gesellschaft,
     Steuerregeln über ihre Vorlage, die Währung über den Code EUR, die
-    Sprache über den Code de, Cron-Aufträge über ihre Aufgabe (task).
+    Sprache über den Code de, Cron-Aufträge über ihre Aufgabe (task), die
+    Bank über die BIC, Bankkonten über die IBAN.
 
 Verwendung:
     python tests/demo_setup.py --database <Datenbankname> [--config <trytond.conf>] [--year <Startjahr>]
@@ -228,6 +254,37 @@ INVOICE_SEQUENCE_FIELDS = [
     ('out_invoice_sequence', 3),
     ('in_credit_note_sequence', 4),
     ('out_credit_note_sequence', 5),
+    ]
+
+# E7: house bank and bank accounts of the company (standard module bank)
+BANK_NAME = 'Berliner Sparkasse'
+BANK_COUNTRY = 'DE'
+# the bank code (BLZ) is part of the IBAN; the model bank has no field
+BANK_CODE = '10050000'
+BANK_BIC = 'BELADEBEXXX'
+BANK_CURRENCY = 'EUR'
+BANK_ROLE_NUMBER = 'party_role_number_bank'
+# (name, kind, account number, IBAN): bank.account has no field for name
+# and kind, they are shown in the output only
+BANK_ACCOUNTS = [
+    ('Berliner Sparkasse - Girokonto', 'Girokonto (Kontokorrent)',
+        '1234567890', 'DE46100500001234567890'),
+    ('Berliner Sparkasse - Festgeldkonto', 'Festgeldkonto (Termingeld)',
+        '1234567891', 'DE19100500001234567891'),
+    ]
+
+# E7: names of the company accounts of the bank (code, name of the template,
+# name in the company); set only while the account still has the template
+# name, with "Override Template" so that "Update Chart" keeps it
+BANK_LEDGER_ACCOUNTS = [
+    ('2740', 'Guthaben bei Kreditinstituten',
+        'Berliner Sparkasse – Girokonto (Hauptkonto)'),
+    ('2741', 'Bank – Transferkonto Ausgang (Zahlungsausgang)',
+        'Berliner Sparkasse – Transferkonto Ausgang (DTA / SEPA)'),
+    ('2742', 'Bank – Transferkonto Eingang (Lastschrift)',
+        'Berliner Sparkasse – Transferkonto Eingang (Lastschrift)'),
+    ('2750', 'Festgeld / Termingeld', 'Berliner Sparkasse – Festgeldkonto'),
+    ('2790', 'Geldtransit', 'Geldtransit (allgemein)'),
     ]
 
 START_YEAR = datetime.date.today().year - 1
@@ -727,6 +784,134 @@ def setup_fiscalyears(company, sequences):
 
 
 # ---------------------------------------------------------------------------
+# E7
+# ---------------------------------------------------------------------------
+
+def setup_bank(company):
+    print('E7 Hausbank und Bankkonten')
+    Party = Model.get('party.party')
+    Address = Model.get('party.address')
+    Country = Model.get('country.country')
+    Lang = Model.get('ir.lang')
+    Currency = Model.get('currency.currency')
+    Bank = Model.get('bank')
+    BankAccount = Model.get('bank.account')
+    Number = Model.get('bank.account.number')
+    RoleNumber = Model.get('real_estate.party.role_number')
+
+    # bank (found by its BIC) with its party
+    banks = Bank.find([('bic', '=', BANK_BIC)])
+    if banks:
+        bank = banks[0]
+        report('vorhanden', f'Bank {bank.party.rec_name} ({BANK_BIC})')
+        party = bank.party
+    else:
+        parties = Party.find([('name', '=', BANK_NAME)])
+        if parties:
+            party = parties[0]
+            report('vorhanden', f'Partei {party.rec_name}')
+        else:
+            party = Party(name=BANK_NAME)
+            party.lang, = Lang.find([('code', '=', PARTY_LANG)])
+            party.save()
+            report('angelegt', f'Partei {BANK_NAME}')
+        bank = Bank(party=Party(party.id), bic=BANK_BIC)
+        bank.save()
+        report('angelegt', f'Bank {BANK_NAME} (BIC {BANK_BIC}, BLZ '
+            f'{BANK_CODE} über die IBAN)')
+    party = Party(party.id)
+    # country of the bank on its first address (party saved first, address
+    # separately - proteus pattern of the demo scripts)
+    country, = Country.find([('code', '=', BANK_COUNTRY)])
+    if party.addresses:
+        address = Address(party.addresses[0].id)
+        if address.country is None:
+            address.country = country
+            address.save()
+            report('gesetzt', f'Partei {party.rec_name}: Land {BANK_COUNTRY}')
+        elif address.country.id == country.id:
+            report('vorhanden', f'Partei {party.rec_name}: Land '
+                f'{BANK_COUNTRY}')
+        else:
+            report('Hinweis', f'Partei {party.rec_name}: Land '
+                f'{address.country.code} (Vorgabe {BANK_COUNTRY}, unverändert)')
+    else:
+        address = Address(party=Party(party.id), country=country)
+        address.save()
+        report('angelegt', f'Partei {party.rec_name}: Adresse mit Land '
+            f'{BANK_COUNTRY}')
+    party = Party(party.id)
+    role = xml_record('real_estate.party.role_number', BANK_ROLE_NUMBER)
+    if set_m2o(party, 'role_number', RoleNumber(role.id),
+            f'Partei {party.rec_name}: Partei-Rolle'):
+        party.save()
+
+    # bank accounts (found by the IBAN), owner = party of the company
+    currency, = Currency.find([('code', '=', BANK_CURRENCY)])
+    owner_id = company.party.id
+    for name, kind, number, iban in BANK_ACCOUNTS:
+        text = f'{name} ({kind}, IBAN {iban})'
+        found = Number.find([
+                ('type', '=', 'iban'),
+                ('number_compact', '=', iban),
+                ])
+        if found:
+            account = BankAccount(found[0].account.id)
+            report('vorhanden', f'Bankkonto {text}')
+            if account.bank is None or account.bank.id != bank.id:
+                report('Hinweis', f'Bankkonto {name}: Bank '
+                    f'{label(account.bank)} (Vorgabe {BANK_NAME}, '
+                    'unverändert)')
+            if owner_id not in [o.id for o in account.owners]:
+                account.owners.append(Party(owner_id))
+                account.save()
+                report('gesetzt', f'Bankkonto {name}: Inhaber '
+                    f'{company.party.rec_name}')
+        else:
+            account = BankAccount()
+            account.bank = Bank(bank.id)
+            account.currency = currency
+            account.owners.append(Party(owner_id))
+            account.save()
+            Number(account=BankAccount(account.id), type='iban',
+                number=iban, sequence=10).save()
+            report('angelegt', f'Bankkonto {text}, Inhaber '
+                f'{company.party.rec_name}')
+        account = BankAccount(account.id)
+        if any(n.type == 'other' and n.number == number
+                for n in account.numbers):
+            report('vorhanden', f'Bankkonto {name}: Kontonummer {number}')
+        else:
+            Number(account=BankAccount(account.id), type='other',
+                number=number, sequence=20).save()
+            report('angelegt', f'Bankkonto {name}: Kontonummer {number}')
+
+    # names of the bank accounts in the chart of accounts of the company
+    Account = Model.get('account.account')
+    for code, template_name, name in BANK_LEDGER_ACCOUNTS:
+        found = Account.find([
+                ('company', '=', company.id),
+                ('code', '=', code),
+                ])
+        if not found:
+            report('Hinweis', f'Konto {code} fehlt in der Gesellschaft - '
+                'Kontenplan aktualisieren (Rechnungswesen / Kontenplan '
+                'aktualisieren), danach erneut ausführen')
+            continue
+        ledger, = found
+        if ledger.name == name:
+            report('vorhanden', f'Konto {code} {name}')
+        elif ledger.name == template_name:
+            ledger.name = name
+            ledger.template_override = True
+            ledger.save()
+            report('gesetzt', f'Konto {code} {name} (Vorlage überschrieben)')
+        else:
+            report('Hinweis', f'Konto {code} {ledger.name} (Vorgabe {name}, '
+                'unverändert)')
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -762,6 +947,7 @@ def main():
         setup_cron(company)
         sequences = setup_sequences(company)
         setup_fiscalyears(company, sequences)
+        setup_bank(company)
     except SystemExit:
         raise
     except Exception as exc:

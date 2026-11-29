@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 'Recurring inspections (spezifikation-pruefungen.md) - phases P1, P2'
 import datetime
 

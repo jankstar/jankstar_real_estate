@@ -1,3 +1,6 @@
+# This file is part of the real_estate module for Tryton.
+# The COPYRIGHT file at the top level of this repository contains the full
+# copyright notices and license terms.
 "Module tests of the area core (part of RealEstateTestCase)"
 import datetime
 from decimal import Decimal
@@ -162,3 +165,208 @@ class CoreTests:
         party.role_number = None
         party.on_change_role_number()
         self.assertIsNone(party.sequence)
+
+    def test_statement_select_contract_invoice(self):
+        "Rule contract number: choice of the invoice (ZV3, ZV5)"
+        from trytond.modules.real_estate.core.statement import (
+            select_contract_invoice)
+        d = datetime.date
+        candidates = [
+            (d(2025, 3, 1), 3, Decimal('800.00'), 'march'),
+            (d(2025, 2, 1), 2, Decimal('800.00'), 'february'),
+            (d(2025, 1, 1), 1, Decimal('750.00'), 'january'),
+            (d(2025, 2, 1), 4, Decimal('800.00'), 'february bis'),
+            ]
+        # oldest with the same amount, equal dates by id
+        self.assertEqual(
+            select_contract_invoice(candidates, Decimal('800.00')),
+            'february')
+        self.assertEqual(
+            select_contract_invoice(candidates, Decimal('750.00')),
+            'january')
+        # no invoice with this amount, no credit, no candidates
+        self.assertIsNone(
+            select_contract_invoice(candidates, Decimal('799.99')))
+        self.assertIsNone(
+            select_contract_invoice(candidates, Decimal('-800.00')))
+        self.assertIsNone(select_contract_invoice([], Decimal('800.00')))
+
+    @with_transaction()
+    def test_statement_rule_contract_number(self):
+        "Rule contract number: party, invoice, other payer (ZV1-ZV4)"
+        from trytond.modules.account.tests import (
+            create_chart, get_fiscalyear)
+        from trytond.modules.account_invoice.tests import (
+            set_invoice_sequences)
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import Transaction
+
+        pool = Pool()
+        Account = pool.get('account.account')
+        FiscalYear = pool.get('account.fiscalyear')
+        Party = pool.get('party.party')
+        Invoice = pool.get('account.invoice')
+        Journal = pool.get('account.journal')
+        BaseObject = pool.get('real_estate.base_object')
+        Contract = pool.get('real_estate.contract')
+        ModelData = pool.get('ir.model.data')
+        Rule = pool.get('account.statement.rule')
+        Information = pool.get('account.statement.origin.information')
+        StatementJournal = pool.get('account.statement.journal')
+        Statement = pool.get('account.statement')
+
+        company = create_company()
+        with set_company(company), \
+                Transaction().set_context(_skip_warnings=True):
+            create_chart(company)
+            company.re_accounting = ModelData.get_id(
+                'real_estate', 're_accounting_default')
+            company.save()
+            fiscalyear = set_invoice_sequences(get_fiscalyear(company,
+                    today=datetime.date(2025, 1, 1)))
+            fiscalyear.save()
+            FiscalYear.create_period([fiscalyear])
+            accounts = {}
+            for key, domain in [
+                    ('revenue', [('type.revenue', '=', True)]),
+                    ('receivable', [('type.receivable', '=', True),
+                            ('party_required', '=', True)]),
+                    ('cash', [('type.statement', '=', 'balance'),
+                            ('type.receivable', '=', False),
+                            ('type.payable', '=', False),
+                            ('reconcile', '=', False),
+                            ('party_required', '=', False)]),
+                    ]:
+                accounts[key], = Account.search(domain + [
+                        ('company', '=', company.id),
+                        ('closed', '!=', True),
+                        ], limit=1)
+            tenant, payer = Party.create([
+                    {'name': "Mieter 1", 'addresses': [('create', [{}])]},
+                    {'name': "Jobcenter", 'addresses': [('create', [{}])]},
+                    ])
+            prop, = BaseObject.create([{
+                        'name': "Musterstraße 1-4", 'type': 'property',
+                        'sequence': 10, 'company': company.id,
+                        'start_date': datetime.date(2025, 1, 1)}])
+            contract, = Contract.create([{
+                        'company': company.id,
+                        'property': prop.id,
+                        'c_type': ModelData.get_id(
+                            'real_estate', 'contract_rental_agreement_type'),
+                        'type_of_use': 'residential',
+                        'currency': company.currency.id,
+                        'start_date': datetime.date(2025, 1, 1),
+                        'sequence': 1001,
+                        'contract_number': '1-10-1001',
+                        'contractual_partner': tenant.id,
+                        'parties': [('create', [{
+                                        'party': tenant.id,
+                                        'role': ModelData.get_id(
+                                            'real_estate',
+                                            'contract_party_role_main_tenant'),
+                                        'valid_from': datetime.date(
+                                            2025, 1, 1),
+                                        }])],
+                        }])
+
+            journal, = Journal.search([('code', '=', 'REV')])
+            invoices = []
+            for month, amount in [(2, '800.00'), (1, '800.00'),
+                    (3, '750.00')]:
+                invoice = Invoice(type='out', party=tenant, journal=journal,
+                    invoice_address=tenant.addresses[0], company=company,
+                    currency=company.currency,
+                    account=accounts['receivable'], contract=contract,
+                    invoice_date=datetime.date(2025, month, 1))
+                invoice.lines = [{
+                        'type': 'line', 'account': accounts['revenue'],
+                        'quantity': 1, 'unit_price': Decimal(amount),
+                        'description': "Miete"}]
+                invoice.save()
+                invoices.append(invoice)
+            Invoice.post(invoices)
+            february, january, march = invoices
+
+            remittance, = Information.search([
+                    ('name', '=', 'camt_remittance_information')])
+            Rule.create([{
+                        'name': "Miete Vertragsnummer",
+                        'company': company.id,
+                        'amount_low': Decimal('0.01'),
+                        'information_rules': [('create', [{
+                                        'key': remittance.id,
+                                        'char': (r'(?P<contract>\b[0-9A-Za-z]+'
+                                            r'-\d+-\d+\b)'),
+                                        }])],
+                        'lines': [('create', [{'amount': 'pending'}])],
+                        }])
+            sta, = Journal.search([('code', '=', 'STA')])
+            statement_journal, = StatementJournal.create([{
+                        'name': "Girokonto", 'journal': sta.id,
+                        'account': accounts['cash'].id,
+                        'currency': company.currency.id,
+                        'company': company.id,
+                        'validation': 'number_of_lines',
+                        }])
+
+            def origin(amount, text, party=None):
+                return {
+                    'date': datetime.date(2025, 3, 3),
+                    'amount': Decimal(amount),
+                    'party': party.id if party else None,
+                    'information': {'camt_remittance_information': text},
+                    }
+
+            def statement_of(name, origins):
+                statement, = Statement.create([{
+                            'name': name, 'journal': statement_journal.id,
+                            'company': company.id,
+                            'date': datetime.date(2025, 3, 31),
+                            'number_of_lines': len(origins),
+                            'origins': [('create', origins)],
+                            }])
+                Statement.apply_rules([statement])
+                statement = Statement(statement.id)
+                return {o.information['camt_remittance_information']: o.lines
+                    for o in statement.origins}, statement
+
+            lines, statement = statement_of("2025-03", [
+                    # ZV1 / ZV3: oldest invoice with the amount
+                    origin('800.00', "Miete 03/2025 1-10-1001", tenant),
+                    # ZV2: paid by another party
+                    origin('750.00', "Miete 1-10-1001", payer),
+                    # no invoice with this amount: party only
+                    origin('123.45', "Nachzahlung 1-10-1001", tenant),
+                    ])
+            line, = lines["Miete 03/2025 1-10-1001"]
+            self.assertEqual(line.party, tenant)
+            self.assertEqual(line.related_to, january)
+            self.assertEqual(line.account, accounts['receivable'])
+            self.assertNotIn("Jobcenter", line.description or '')
+
+            line, = lines["Miete 1-10-1001"]
+            self.assertEqual(line.party, tenant)
+            self.assertEqual(line.related_to, march)
+            self.assertIn("Jobcenter", line.description)
+
+            line, = lines["Nachzahlung 1-10-1001"]
+            self.assertEqual(line.party, tenant)
+            self.assertIsNone(line.related_to)
+            self.assertEqual(line.account, accounts['receivable'])
+
+            # posting the statement reconciles the related invoices (the
+            # state 'paid' follows from Invoice.process in the queue)
+            Statement.validate_statement([statement])
+            Statement.post([statement])
+            for invoice, paid in [
+                    (january, True), (march, True), (february, False)]:
+                invoice = Invoice(invoice.id)
+                self.assertEqual(bool(invoice.reconciled), paid,
+                    msg=invoice.invoice_date)
+                self.assertEqual(invoice.amount_to_pay == 0, paid)
+
+            # ZV4: unknown contract number - the rule does not match
+            lines, _ = statement_of("2025-03b", [
+                    origin('800.00', "Miete 1-10-9999", tenant)])
+            self.assertEqual(lines["Miete 1-10-9999"], ())
