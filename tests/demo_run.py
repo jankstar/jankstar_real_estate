@@ -7,7 +7,8 @@ Ablaufskript für die Demodaten: startet die Skripte demo_*.py nacheinander.
 Zweck:
     Baut die Demodaten auf einer neuen Datenbank in einem festen Ablauf auf -
     erst die Einstellungen (setup), dann die Stammdaten, dann Monat für
-    Monat periodische Buchung, Eingangsrechnungen und Zahlungen, danach die
+    Monat periodische Buchung, Eingangsrechnungen und Zahlungsverkehr
+    (SEPA-Zahlläufe und Kontoauszüge bzw. direkte Zahlungen), danach die
     Mietspiegel-Zuordnung und optional die Modernisierung. Jeder Schritt läuft als eigener Prozess mit
     demselben Python (sys.executable), die Ausgabe des Skripts läuft durch.
 
@@ -21,9 +22,22 @@ Voraussetzungen (von Hand):
 Ablauf (Schrittnamen für --only/--skip):
     Einstellungen: setup (demo_setup.py)
     Stammdaten:    kreditor, immo, contracts, bank, billing_unit
-    je Monat von --from bis --to, Monat für Monat:
-                   contract_moves, invoices, payment
-                   (jeweils mit --year/--month des Monats)
+    je Monat von --from bis --to, Monat für Monat
+                   (jeweils mit --year/--month des Monats):
+                   --payment sepa (Vorgabe, Zahlungsverkehr über die Bank):
+                     contract_moves  periodische Buchung der Verträge
+                     debit           Lastschriftlauf pain.008 (demo_sepa.py
+                                     --kind receivable)
+                     camt_in         Kontoauszug der Eingänge (demo_camt.py
+                                     --kind in): Lastschriften und
+                                     Mietüberweisungen
+                     invoices        Eingangsrechnungen
+                     transfer        Überweisungslauf pain.001 (demo_sepa.py
+                                     --kind payable)
+                     camt_out        Kontoauszug der Ausgänge (demo_camt.py
+                                     --kind out)
+                   --payment classic (Zahlungen direkt auf 2740):
+                     contract_moves, invoices, payment
     danach:        rent_survey, modernisation (nur mit --modernisation oder
                    in --only)
 
@@ -39,6 +53,9 @@ Parameter:
     --from, --to        Monate im Format JJJJ-MM (Vorgabe: Januar bis
                         Dezember des Startjahres); --from <= --to
     --only, --skip      kommagetrennte Schrittnamen (nicht beide zugleich)
+    --payment           sepa (Vorgabe) oder classic, siehe Ablauf
+    --no-import         an die camt-Schritte weiterreichen (nur die Datei
+                        schreiben, Import von Hand im Client)
     --modernisation     demo_modernisation.py am Ende mitlaufen lassen
     --execute           an demo_modernisation.py weiterreichen
     --continue-on-error nach einem Fehler weitermachen (Vorgabe: Abbruch
@@ -54,7 +71,7 @@ Monate nach dem Startjahr:
 Exit-Codes der Skripte:
     0 = ausgeführt, 1 = Fehler, 2 = falscher Aufruf (argparse),
     3 = Daten vorhanden, nichts angelegt (setup und Stammdaten-Skripte,
-    EXIT_EXISTS).
+    camt-Schritte bei vorhandenem Auszug, EXIT_EXISTS).
     demo_run.py zeigt 3 als "übersprungen (Daten vorhanden)", wertet es
     nicht als Fehler und läuft weiter.
 
@@ -66,13 +83,15 @@ Wiederholbarkeit:
     für weitere Monate, geht daher ohne --skip; die Stammdaten mit
     --skip setup,kreditor,immo,contracts,bank,billing_unit auszulassen, bleibt möglich
     (spart die Verbindungen). Die Monatsschritte sind wiederholbar: contract_moves bucht nichts
-    doppelt, invoices überspringt vorhandene Rechnungen, payment zahlt nur
-    offene Posten. rent_survey überspringt vorhandene Zuordnungen,
+    doppelt, invoices überspringt vorhandene Rechnungen, debit/transfer und
+    payment zahlen nur offene Posten, camt_in/camt_out schreiben einen
+    vorhandenen Auszug nicht noch einmal. rent_survey überspringt vorhandene Zuordnungen,
     modernisation bricht ab, wenn die Maßnahme existiert.
 
 Verwendung:
     python tests/demo_run.py --database <Datenbankname> [--config <trytond.conf>] [--year <Startjahr>]
         [--from JJJJ-MM] [--to JJJJ-MM] [--only <Schritte> | --skip <Schritte>]
+        [--payment sepa|classic] [--no-import]
         [--modernisation [--execute]] [--continue-on-error] [--dry-run]
 
 Beispiele (Startjahr 2025):
@@ -80,6 +99,7 @@ Beispiele (Startjahr 2025):
     python tests/demo_run.py --database demo --to 2025-03
     python tests/demo_run.py --database demo --from 2025-04 --to 2025-06 \\
         --skip setup,kreditor,immo,contracts,bank,billing_unit,rent_survey
+    python tests/demo_run.py --database demo --payment classic
     python tests/demo_run.py --database demo --dry-run
 """
 
@@ -101,9 +121,17 @@ STATUS = {0: 'ok', EXIT_EXISTS: 'übersprungen (Daten vorhanden)'}
 
 MASTER_STEPS = ['setup', 'kreditor', 'immo', 'contracts', 'bank',
     'billing_unit']
-MONTH_STEPS = ['contract_moves', 'invoices', 'payment']
+# month steps per payment mode (--payment)
+MONTH_STEPS = {
+    'sepa': ['contract_moves', 'debit', 'camt_in', 'invoices', 'transfer',
+        'camt_out'],
+    'classic': ['contract_moves', 'invoices', 'payment'],
+    }
 FINAL_STEPS = ['rent_survey', 'modernisation']
-ALL_STEPS = MASTER_STEPS + MONTH_STEPS + FINAL_STEPS
+ALL_MONTH_STEPS = list(dict.fromkeys(
+        MONTH_STEPS['sepa'] + MONTH_STEPS['classic']))
+ALL_STEPS = MASTER_STEPS + ALL_MONTH_STEPS + FINAL_STEPS
+CAMT_STEPS = ['camt_in', 'camt_out']
 
 # Script per step and whether it takes the start year (--year)
 SCRIPTS = {
@@ -116,8 +144,19 @@ SCRIPTS = {
     'contract_moves': ('demo_contract_moves.py', None),
     'invoices': ('demo_invoices.py', None),
     'payment': ('demo_payment.py', None),
+    'debit': ('demo_sepa.py', None),
+    'camt_in': ('demo_camt.py', None),
+    'transfer': ('demo_sepa.py', None),
+    'camt_out': ('demo_camt.py', None),
     'rent_survey': ('demo_rent_survey.py', True),
     'modernisation': ('demo_modernisation.py', False),
+    }
+# fixed arguments per step
+STEP_ARGS = {
+    'debit': ['--kind', 'receivable'],
+    'camt_in': ['--kind', 'in'],
+    'transfer': ['--kind', 'payable'],
+    'camt_out': ['--kind', 'out'],
     }
 
 
@@ -173,6 +212,9 @@ def build_steps(args):
             cmd += ['--year', str(args.year)]
         if month is not None:
             cmd += ['--year', str(year), '--month', str(month)]
+        cmd += STEP_ARGS.get(name, [])
+        if name in CAMT_STEPS and args.no_import:
+            cmd.append('--no-import')
         if name == 'modernisation' and args.execute:
             cmd.append('--execute')
         return cmd
@@ -182,7 +224,7 @@ def build_steps(args):
         if selected(name):
             steps.append((name, name, command(name), None))
     for year, month in months(args.from_, args.to):
-        for name in MONTH_STEPS:
+        for name in MONTH_STEPS[args.payment]:
             if not selected(name):
                 continue
             hint = None
@@ -230,6 +272,12 @@ def main():
         metavar='SCHRITTE', help='nur diese Schritte (kommagetrennt)')
     parser.add_argument('--skip', type=parse_steps, default=None,
         metavar='SCHRITTE', help='diese Schritte auslassen (kommagetrennt)')
+    parser.add_argument('--payment', choices=['sepa', 'classic'],
+        default='sepa',
+        help='Zahlungsverkehr je Monat: sepa = Lastschrift, camt Eingänge, '
+        'Überweisung, camt Ausgänge (Vorgabe); classic = demo_payment.py')
+    parser.add_argument('--no-import', action='store_true',
+        help='camt-Schritte: nur die Datei schreiben, nicht einspielen')
     parser.add_argument('--modernisation', action='store_true',
         help='demo_modernisation.py am Ende mitlaufen lassen')
     parser.add_argument('--execute', action='store_true',
@@ -242,6 +290,11 @@ def main():
 
     if args.only and args.skip:
         parser.error('--only und --skip nicht zugleich')
+    other = [n for n in (args.only or [])
+        if n in ALL_MONTH_STEPS and n not in MONTH_STEPS[args.payment]]
+    if other:
+        parser.error(f'Schritte {", ".join(other)} gehören nicht zu '
+            f'--payment {args.payment}')
     args.from_ = args.from_ or (args.year, 1)
     args.to = args.to or (args.year, 12)
     if args.from_ > args.to:
@@ -257,6 +310,8 @@ def main():
     print(f'Startjahr:  {args.year}')
     print(f'Monate:     {args.from_[0]}-{args.from_[1]:02d} bis '
           f'{args.to[0]}-{args.to[1]:02d}')
+    print(f'Zahlungen:  {args.payment}'
+          + (' (camt ohne Import)' if args.no_import else ''))
     print(f'Schritte:   {len(steps)}'
           + (' (nur Ausgabe der Befehle)' if args.dry_run else ''))
 

@@ -12,10 +12,15 @@ trytond.conf]`` — not via tox/xmlrunner.
    Run script: starts the scripts below in this order, each as a process
    of its own with the same Python, the script output passes through.
    Steps (names for ``--only``/``--skip``): settings ``setup``, master data ``kreditor``,
-   ``immo``, ``contracts``, ``billing_unit``; per month from ``--from`` to
+   ``immo``, ``contracts``, ``bank``, ``billing_unit``; per month from ``--from`` to
    ``--to`` (format ``YYYY-MM``, default January to December of the start
-   year), month by month: ``contract_moves``, ``invoices``, ``payment``
-   with ``--year``/``--month`` of the month; then ``rent_survey`` and,
+   year), month by month with ``--year``/``--month`` of the month - with
+   ``--payment sepa`` (default): ``contract_moves``, ``debit`` (direct
+   debit run), ``camt_in`` (statement of the incoming payments),
+   ``invoices``, ``transfer`` (transfer run), ``camt_out`` (statement of
+   the outgoing payments); with ``--payment classic``:
+   ``contract_moves``, ``invoices``, ``payment``. ``--no-import`` is
+   passed on to the statement steps (file only). Then ``rent_survey`` and,
    with ``--modernisation`` (or in ``--only``), ``modernisation``
    (``--execute`` is passed on). ``--year`` is the start year (default
    current year − 1), ``--continue-on-error`` continues after a failed
@@ -33,7 +38,7 @@ trytond.conf]`` — not via tox/xmlrunner.
    year are allowed; purchase invoices then only find settlement units if
    billing units exist for that year (a hint is printed)::
 
-      python tests/demo_run.py --database <db> [--config trytond.conf] [--year 2025] [--from 2025-01] [--to 2025-12] [--only <steps> | --skip <steps>] [--modernisation [--execute]] [--continue-on-error] [--dry-run]
+      python tests/demo_run.py --database <db> [--config trytond.conf] [--year 2025] [--from 2025-01] [--to 2025-12] [--only <steps> | --skip <steps>] [--payment sepa|classic] [--no-import] [--modernisation [--execute]] [--continue-on-error] [--dry-run]
 
 The single scripts, in the order of the run (each step builds on the
 previous one's data):
