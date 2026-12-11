@@ -209,7 +209,7 @@ class SettlementUnit(DeactivableMixin, base_object.re_sequence_ordered(), ModelS
             states={
                 'invisible': Eval('allocation_rule') != 'allocation_by_consumption',
                 'required': Eval('allocation_rule') == 'allocation_by_consumption',
-                'readonly': Eval('state') != 'draft',
+                'editable': Eval('state') == 'draft',
                 })
 
     objects = fields.Function(fields.One2Many('real_estate.base_object', None, 'Objects',
@@ -246,9 +246,8 @@ class SettlementUnit(DeactivableMixin, base_object.re_sequence_ordered(), ModelS
             },
         )
 
-    value_total = fields.Float('Value to Total', digits=(16, 4),
-        states={'readonly': True}
-        )
+    value_total = fields.Float('Value to Total', digits=(13, 4),
+        readonly=True)
 
     time_total = fields.Function(fields.Integer('Time Total (days)'),
         'on_change_with_time_total')
@@ -336,22 +335,20 @@ class SettlementUnit(DeactivableMixin, base_object.re_sequence_ordered(), ModelS
              "split (HeizkostenV §7/§8).")
 
     total_value_consumption = fields.Float(
-        "Total Value Consumption", digits=(16, 4),
+        "Total Value Consumption", digits=(13, 4), readonly=True,
         states={
             'invisible': ~Eval('heating_billing_mode').in_(
                 ['central_heating', 'central_hot_water']),
-            'readonly': True,
             },
         help="Sum of 'Verbrauch (Anteil)' across all cost shares of this "
              "settlement unit. Computed by 'Compute Value Shares' on the "
              "billing unit.")
 
     total_value_area = fields.Float(
-        "Total Value Area", digits=(16, 4),
+        "Total Value Area", digits=(13, 4), readonly=True,
         states={
             'invisible': ~Eval('heating_billing_mode').in_(
                 ['central_heating', 'central_hot_water']),
-            'readonly': True,
             },
         help="Sum of 'Fläche (Anteil)' across all cost shares of this "
              "settlement unit. Computed by 'Compute Value Shares' on the "
@@ -1392,7 +1389,7 @@ class SettlementUnit(DeactivableMixin, base_object.re_sequence_ordered(), ModelS
         # Summing individually-rounded floats can still drift past 4
         # decimals (binary float representation, e.g. 1652.2575000000002)
         # even though each addend was itself round(v, 4) above - round the
-        # total too, or saving fails the field's digits=(16, 4) check.
+        # total too, or saving fails the field's digits=(13, 4) check.
         self.value_total = round(total, 4)
         self.save()
 

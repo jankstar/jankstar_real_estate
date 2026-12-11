@@ -29,7 +29,7 @@ class Address(
     street = fields.Function(fields.Text(
             "Street",
             states={
-                'readonly': (
+                'editable': ~(
                     Eval('street_name')
                     | Eval('building_number')
                     | Eval('unit_number')
@@ -231,6 +231,9 @@ class Address(
             with Transaction().set_context(language='en'):
                 country_name = Country(self.country.id).name
         substitutions = {
+            # used by formats of the standard (e.g. country DE)
+            'party_name': '',
+            'attn': '',
             'street': getattr(self, 'street', None) or '',
             'postal_code': getattr(self, 'postal_code', None) or '',
             'city': getattr(self, 'city', None) or '',

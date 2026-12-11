@@ -273,7 +273,7 @@ class ContractTermAdjustment(metaclass=PoolMeta):
             'real_estate.modernisation', "Modernisation",
             states={'invisible': ~_mod}),
         'get_modernisation', searcher='search_modernisation')
-    modernisation_area = fields.Numeric("Area (Cap)", digits=(16, 2),
+    modernisation_area = fields.Numeric("Area (Cap)", digits=(15, 2),
         states=_states_mod,
         help="Area of the cap measurement of the modernisation rule.")
     modernisation_costs = Monetary("Costs of the Unit", currency='currency',

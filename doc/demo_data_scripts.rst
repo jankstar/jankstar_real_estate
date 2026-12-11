@@ -141,7 +141,8 @@ are given as day and month of the start year.
    type 1020, 20.00 EUR monthly from 01.07.) and the third one a rent
    reduction (term type 1010, -50.00 EUR monthly from 01.07.) - all
    three stay open-ended.
-   Three other contracts per property are terminated, two of them with a
+   Three other contracts per property are terminated via the wizard
+   *Terminate Contract*, two of them with a
    follow-up contract. The four parking spaces per
    property are split between existing apartment contracts (as an extra
    contract item) and new standalone parking contracts (contract type

@@ -29,14 +29,14 @@ class CronTask(ModelSQL, ModelView):
              "runs - the row stays configured, it is just no longer "
              "executed. If left empty, no upper bound applies.")
     interval_days = fields.Integer('Interval (Days)',
-        states={'readonly': Bool(Eval('schedule_day_of_month'))
-            | Bool(Eval('interval_months'))},
+        states={'editable': ~(Bool(Eval('schedule_day_of_month'))
+            | Bool(Eval('interval_months')))},
         help="The task is run again only after at least this many days "
              "have passed since its last run (checked daily). Ignored if "
              "'Interval (Months)' or 'Run on Day of Month' is set. Not "
              "required if one of those two is set instead.")
     interval_months = fields.Integer('Interval (Months)',
-        states={'readonly': Bool(Eval('schedule_day_of_month'))},
+        states={'editable': ~Bool(Eval('schedule_day_of_month'))},
         help="Alternative to 'Interval (Days)' for longer, calendar-based "
              "intervals (e.g. 6 for a half-yearly run): the task is run "
              "again once at least this many calendar months have passed "
@@ -79,7 +79,7 @@ class CronTask(ModelSQL, ModelView):
              "that is always exactly 1 year from today (see "
              "contract_term.py:_re_calc_year), fixed and not configurable "
              "here.")
-    last_run = fields.Date('Last Run', states={'readonly': True})
+    last_run = fields.Date('Last Run', readonly=True)
     active = fields.Boolean('Active')
 
     name = fields.Function(fields.Char('Name'), 'on_change_with_name',

@@ -237,25 +237,17 @@ class MeterReadingSheet(Workflow, ModelSQL, ModelView):
             Line.create(to_create)
 
     @classmethod
+    def preprocess_values(cls, mode, values):
+        values = super().preprocess_values(mode, values)
+        cls._set_property(values)
+        return values
+
+    @classmethod
     def create(cls, vlist):
-        vlist = [v.copy() for v in vlist]
-        for values in vlist:
-            cls._set_property(values)
         sheets = super().create(vlist)
         # Created without lines (form, copy, follow-up): load the meters
         cls.load_meters([s for s in sheets if not s.lines])
         return sheets
-
-    @classmethod
-    def write(cls, *args):
-        actions = iter(args)
-        args = []
-        for records, values in zip(actions, actions):
-            if 'base_object' in values:
-                values = values.copy()
-                cls._set_property(values)
-            args.extend((records, values))
-        super().write(*args)
 
     @classmethod
     def copy(cls, sheets, default=None):
@@ -406,14 +398,14 @@ class MeterReadingSheetLine(ModelSQL, ModelView):
         readonly=True)
     tenant = fields.Many2One('party.party', "Tenant", readonly=True)
     meter_id = fields.Char("Meter ID")
-    previous_value = fields.Numeric("Previous Value", digits=(16, 3),
+    previous_value = fields.Numeric("Previous Value", digits=(14, 3),
         readonly=True)
     previous_date = fields.Date("Previous Date", readonly=True)
-    value = fields.Numeric("Value", digits=(16, 3))
+    value = fields.Numeric("Value", digits=(14, 3))
     uom = fields.Function(fields.Many2One('product.uom', "Unit of Measure"),
         'on_change_with_uom')
     consumption = fields.Function(fields.Numeric("Consumption",
-            digits=(16, 3)), 'on_change_with_consumption')
+            digits=(14, 3)), 'on_change_with_consumption')
     remarks = fields.Char("Remarks")
     reading = fields.Many2One('real_estate.meter_reading', "Meter Reading",
         readonly=True, ondelete='SET NULL')

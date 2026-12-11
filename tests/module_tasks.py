@@ -10,6 +10,7 @@ from trytond.model.exceptions import ValidationError
 from trytond.modules.real_estate.tests.common import _StubRecord
 from trytond.pool import Pool
 from trytond.tests.test_tryton import with_transaction
+from trytond.transaction import Transaction
 
 
 class TasksTests:
@@ -345,7 +346,9 @@ class TasksTests:
                                         'create_defect_on_nok': True,
                                         'default_severity': 'major'}])]},
                     ])
-            group = sorted(User.get_groups())[0]
+            # an own group: the test user is an administrator without groups
+            group_, = pool.get('res.group').create([{'name': "Approval"}])
+            group = group_.id
             Template = pool.get('real_estate.process.template')
             TaskType = pool.get('real_estate.task.type')
             step_type, = TaskType.search([('code', '=', 'process_step')])
@@ -1294,3 +1297,148 @@ class TasksTests:
                 'zurückgegeben', 'Z-2025-0001', '42.5', 'Mängel',
                 'besenrein: ja', 'Bohrlöcher']:
             self.assertIn(expected, text)
+
+    @with_transaction()
+    def test_task_client_access(self):
+        "Create and finish tasks like the client (access checked)"
+        from trytond.model.exceptions import AccessError
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import check_access
+
+        pool = Pool()
+        Task = pool.get('real_estate.task')
+        Type = pool.get('real_estate.task.type')
+        Index = pool.get('real_estate.price_index')
+
+        company = create_company()
+        with set_company(company):
+            index, other = Index.create([
+                    {'code': 'T', 'name': 'T', 'base_year': 2020},
+                    {'code': 'T2', 'name': 'T2', 'base_year': 2020}])
+            type_, = Type.search([('code', '=', 'manual')])
+            due = datetime.date(2026, 3, 31)
+            with check_access():
+                # the contract is derived, but sent by the client (parent)
+                task, = Task.create([{'name': 'A', 'task_type': type_.id,
+                            'resource': str(index), 'due_date': due,
+                            'contract': None, 'recurrence_months': None,
+                            'remind_date': due}])
+                self.assertEqual(task.state, 'open')
+                with self.assertRaises(AccessError):
+                    Task.write([task], {'state': 'done'})
+                Task.done([task])
+                self.assertEqual(Task(task.id).state, 'done')
+                Task.reopen([Task(task.id)])
+                self.assertEqual(Task(task.id).state, 'open')
+                # a task of the module, with fields the user may not set
+                hook = Task.create_for(other, 'manual', due)
+                self.assertTrue(hook.automatic)
+                # the flag is computed from the selection of the user
+                Type.write([type_], {'custom_models': []})
+                self.assertTrue(Type(type_.id).all_models)
+
+    @with_transaction()
+    def test_approval_by_administrator(self):
+        "An administrator without groups passes the group checks"
+        User = Pool().get('res.user')
+
+        self.assertFalse(User.get_groups())
+        self.assertTrue(User.is_administrator())
+        with Transaction().set_user(0):
+            user, = User.create([{'name': 'U', 'login': 'u'}])
+        with Transaction().set_user(user.id):
+            self.assertFalse(User.is_administrator())
+
+    @with_transaction()
+    def test_handover_signed_document(self):
+        "Signed report: only attachments of report, contract and objects"
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import check_access
+
+        pool = Pool()
+        Attachment = pool.get('ir.attachment')
+        BaseObject = pool.get('real_estate.base_object')
+        Contract = pool.get('real_estate.contract')
+        ContractType = pool.get('real_estate.contract.type')
+        Handover = pool.get('real_estate.contract.handover')
+        ModelData = pool.get('ir.model.data')
+        User = pool.get('res.user')
+        start = datetime.date(2025, 1, 1)
+
+        company = create_company()
+        with set_company(company):
+            values = {'company': company.id, 'start_date': start,
+                'sequence': 10}
+            prop, = BaseObject.create([dict(values, name='P',
+                        type='property')])
+            building, = BaseObject.create([dict(values, name='B',
+                        type='building', parent=prop.id)])
+            flat, flat2 = BaseObject.create([dict(values, name=name,
+                        type='object', parent=building.id, sequence=seq,
+                        type_of_use='residential',
+                        use_class=ModelData.get_id('real_estate',
+                            'use_class_apartment'))
+                    for name, seq in [('W1', 10), ('W2', 20)]])
+            c_type, = ContractType.search([
+                    ('types_of_use', 'in', 'residential')], limit=1)
+            company.re_accounting = c_type.re_accounting
+            company.save()
+            with Transaction().set_context(_skip_warnings=True):
+                contract, other = Contract.create([{
+                            'company': company.id, 'c_type': c_type.id,
+                            'property': prop.id,
+                            'type_of_use': 'residential',
+                            'start_date': start, 'sequence': seq,
+                            'unlimited': True,
+                            'currency': company.currency.id,
+                            'contract_number': f'T-{seq}'}
+                        for seq in [10, 20]])
+            handover, = Handover.create([{'company': company.id,
+                        'contract': contract.id, 'kind': 'move_in',
+                        'date': start,
+                        'objects': [('add', [flat.id])]}])
+            handover = Handover(handover.id)
+            self.assertEqual(set(handover.signed_resources),
+                {str(handover), str(contract), str(flat)})
+
+            documents = {str(r): a for r, a in zip(
+                    [handover, contract, flat, flat2, prop, other],
+                    Attachment.create([{'name': f'A{i}.pdf',
+                                'resource': str(r), 'data': b'pdf'}
+                            for i, r in enumerate([handover, contract,
+                                    flat, flat2, prop, other])]))}
+
+            group = ModelData.get_id('real_estate',
+                'group_real_estate_contract')
+            user, = User.create([{'name': 'U', 'login': 'u',
+                        'groups': [('add', [group])],
+                        'companies': [('add', [company.id])],
+                        'company': company.id}])
+
+        domain = [('resource', 'in', handover.signed_resources)]
+        with Transaction().set_user(user.id), \
+                set_company(company), check_access():
+            # the choice of a user who is no administrator
+            found = Attachment.search(domain)
+            self.assertEqual({str(a.resource) for a in found},
+                set(handover.signed_resources))
+            for resource in [handover, contract, flat]:
+                Handover.write([Handover(handover.id)],
+                    {'signed_document': documents[str(resource)].id})
+            for resource in [flat2, prop, other]:
+                with self.assertRaises(ValidationError):
+                    Handover.write([Handover(handover.id)],
+                        {'signed_document': documents[str(resource)].id})
+
+        with set_company(company):
+            # the signed report was copied to the contract with its content
+            copies = Attachment.search([('resource', '=', str(contract)),
+                    ('name', '=', documents[str(handover)].name)])
+            self.assertEqual([bytes(a.data) for a in copies], [b'pdf'])
+            # the property only if it is an object of the report
+            Handover.write([Handover(handover.id)], {
+                    'objects': [('add', [prop.id])],
+                    'signed_document': documents[str(prop)].id})
+            # a copy of the report starts without the signed report
+            copy, = Handover.copy([Handover(handover.id)])
+            self.assertFalse(copy.signed_document)

@@ -409,7 +409,7 @@ class InspectionPlan(DeactivableMixin, ModelSQL, ModelView):
             ],
         states={
             'required': ~Eval('building'),
-            'readonly': Bool(Eval('building')),
+            'editable': ~Bool(Eval('building')),
             },
         help="Taken over from the building.")
     building = fields.Many2One('real_estate.base_object', "Building",
@@ -1069,17 +1069,20 @@ class Inspection(Workflow, ModelSQL, ModelView):
         return cls.create(to_create)
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         pool = Pool()
         ModelData = pool.get('ir.model.data')
         Sequence = pool.get('ir.sequence')
-        vlist = [v.copy() for v in vlist]
-        with without_check_access():
+        values = super().preprocess_values(mode, values)
+        if mode == 'create' and not values.get('number'):
             sequence = Sequence(ModelData.get_id('real_estate',
                     'sequence_inspection'))
-            for values in vlist:
-                if not values.get('number'):
-                    values['number'] = sequence.get()
+            values['number'] = sequence.get()
+        return values
+
+    @classmethod
+    def create(cls, vlist):
+        pool = Pool()
         inspections = super().create(vlist)
         # the results of the lines belong to the inspection as well
         Result = pool.get('real_estate.inspection.result')
@@ -1285,7 +1288,8 @@ class Inspection(Workflow, ModelSQL, ModelView):
         admin = ModelData.get_id('real_estate', 'group_real_estate_admin')
         for inspection in inspections:
             group = inspection.type.approval_group
-            if (Transaction().user and admin not in groups
+            if (Transaction().user and not User.is_administrator()
+                    and admin not in groups
                     and not (group and group.id in groups)):
                 raise AccessError(gettext(
                         'real_estate.msg_inspection_unapprove_group',
@@ -1371,7 +1375,8 @@ class Inspection(Workflow, ModelSQL, ModelView):
         groups = set(User.get_groups())
         for inspection in inspections:
             group = inspection.type.approval_group
-            if group and group.id not in groups:
+            if (group and group.id not in groups
+                    and not User.is_administrator()):
                 raise AccessError(gettext(
                         'real_estate.msg_inspection_approval_group',
                         inspection=inspection.rec_name,
@@ -1683,7 +1688,7 @@ class InspectionLine(ModelSQL, ModelView):
         values = args[1::2]
         if any(('access_status' in v or 'visit_date' in v) for v in values):
             _check_inspection_processes(
-                {l.inspection for l in sum(args[::2], [])})
+                {l.inspection for records in args[::2] for l in records})
 
 
 class InspectionResult(sequence_ordered(), ModelSQL, ModelView):
@@ -1824,7 +1829,7 @@ class InspectionResult(sequence_ordered(), ModelSQL, ModelView):
     @classmethod
     def write(cls, *args):
         super().write(*args)
-        results = sum(args[::2], [])
+        results = [r for records in args[::2] for r in records]
         cls._start_inspections(results)
         _check_inspection_processes({r.inspection for r in results
                 if r.inspection})
@@ -1923,11 +1928,13 @@ class Process(metaclass=PoolMeta):
                         inspection=resource.rec_name))
 
     @classmethod
+    @ModelView.button
     def cancel(cls, processes):
         cls._check_inspection_leads(processes)
         super().cancel(processes)
 
     @classmethod
+    @ModelView.button
     def reactivate(cls, processes):
         cls._check_inspection_leads(processes)
         super().reactivate(processes)
@@ -2266,12 +2273,12 @@ class InspectionDefect(Workflow, ModelSQL, ModelView):
     state = fields.Selection(DEFECT_STATES, "State", readonly=True,
         required=True, sort=False)
     fixed_date = fields.Date("Fixed on",
-        states={'readonly': Eval('state') != 'fixed'})
+        states={'editable': Eval('state') == 'fixed'})
     verified_date = fields.Date("Verified on", readonly=True)
     verified_by = fields.Many2One('res.user', "Verified by", readonly=True)
     verified_in = fields.Many2One('real_estate.inspection', "Verified in",
         domain=[('plan', '=', Eval('plan', -1))],
-        states={'readonly': Eval('state') != 'fixed'},
+        states={'editable': Eval('state') == 'fixed'},
         help="Inspection in which the fix was checked.")
     cost_category = fields.Selection([
             ('unknown', "Unknown"),
@@ -2397,10 +2404,10 @@ class InspectionDefect(Workflow, ModelSQL, ModelView):
             ('deadline', '=', None), ('deadline', '>=', today)]
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         Inspection = Pool().get('real_estate.inspection')
-        vlist = [v.copy() for v in vlist]
-        for values in vlist:
+        values = super().preprocess_values(mode, values)
+        if mode == 'create':
             inspection = Inspection(values['inspection'])
             values.setdefault('company', inspection.company.id)
             values['plan'] = inspection.plan.id
@@ -2415,6 +2422,10 @@ class InspectionDefect(Workflow, ModelSQL, ModelView):
                     values.get('severity', 'minor'),
                     values.get('detected_date') or Pool().get(
                         'ir.date').today())
+        return values
+
+    @classmethod
+    def create(cls, vlist):
         defects = super().create(vlist)
         cls._create_tasks(defects)
         return defects
@@ -2432,7 +2443,8 @@ class InspectionDefect(Workflow, ModelSQL, ModelView):
                 name=defect.rec_name, description=defect.description,
                 company=defect.company)
             if task:
-                cls.write([defect], {'follow_up_task': task.id})
+                with without_check_access():
+                    cls.write([defect], {'follow_up_task': task.id})
 
     @classmethod
     @ModelView.button
@@ -2568,7 +2580,7 @@ class InspectionResultP4(metaclass=PoolMeta):
     @classmethod
     def write(cls, *args):
         super().write(*args)
-        cls._sync_defects(sum(args[::2], []))
+        cls._sync_defects([r for records in args[::2] for r in records])
 
     @classmethod
     def _sync_defects(cls, results):
@@ -2604,7 +2616,8 @@ class InspectionResultP4(metaclass=PoolMeta):
             elif not result.is_nok:
                 to_cancel += [d for d in active if d.state == 'open']
         if to_create:
-            Defect.create(to_create)
+            with without_check_access():
+                Defect.create(to_create)
         if to_cancel:
             Defect.cancel(to_cancel)
         if to_create or to_cancel:

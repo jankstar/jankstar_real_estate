@@ -187,7 +187,7 @@ class ContractTermAdjustmentRun(Workflow, ModelSQL, ModelView):
             },
         help="Smaller increases per month are not proposed.")
     min_increase_percent = fields.Numeric("Minimum Increase (%)",
-        digits=(16, 2),
+        digits=(15, 2),
         states={
             'invisible': ~_comparative,
             'readonly': ~Eval('state').in_(['draft', 'selected', 'calculated']),
@@ -406,18 +406,16 @@ class ContractTermAdjustmentRun(Workflow, ModelSQL, ModelView):
         pass
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         pool = Pool()
         ModelData = pool.get('ir.model.data')
         Sequence = pool.get('ir.sequence')
-        vlist = [v.copy() for v in vlist]
-        with without_check_access():
+        values = super().preprocess_values(mode, values)
+        if mode == 'create' and not values.get('run_id'):
             sequence = Sequence(ModelData.get_id('real_estate',
                     'sequence_adjustment_run'))
-            for values in vlist:
-                if not values.get('run_id'):
-                    values['run_id'] = sequence.get()
-        return super().create(vlist)
+            values['run_id'] = sequence.get()
+        return values
 
     @classmethod
     def delete(cls, runs):
@@ -715,10 +713,12 @@ class ContractTermAdjustmentRun(Workflow, ModelSQL, ModelView):
                 continue
             # automatic follow-up state: protocol line and process check
             # as for the buttons
-            cls.write([run], {
-                    'state': state,
-                    'protocol': run._log(f'msg_adjustment_run_state_{state}'),
-                    })
+            with without_check_access():
+                cls.write([run], {
+                        'state': state,
+                        'protocol': run._log(
+                            f'msg_adjustment_run_state_{state}'),
+                        })
             changed.append(run.id)
         if changed:
             cls._check_processes(cls.browse(changed))
@@ -1032,7 +1032,8 @@ class ContractTermAdjustment(metaclass=PoolMeta):
                 recompute.extend(r for r in records if r.state == 'draft')
         super().write(*args)
         if receipts:
-            super().write(receipts, {'consent_state': 'pending'})
+            with without_check_access():
+                super().write(receipts, {'consent_state': 'pending'})
             for record in cls.browse(receipts):
                 Task.create_for(record, 'comparative_consent',
                     record.consent_deadline)
@@ -1041,7 +1042,8 @@ class ContractTermAdjustment(metaclass=PoolMeta):
             if record.consent_state == 'refused':
                 record._lawsuit_task()
         for record in cls.browse(recompute):
-            super().write([record], record._compute())
+            with without_check_access():
+                super().write([record], record._compute())
         actions = iter(args)
         runs = set()
         for records, values in zip(actions, actions):

@@ -242,3 +242,72 @@ class BaseTests:
                 'Mieter 1', 'Wasser Zähler', 'Z-2025-0001', '23.5',
                 'm³', 'Unterschrift']:
             self.assertIn(expected, text)
+
+    @with_transaction()
+    def test_base_object_client_access(self):
+        "Create, move and copy objects like the client (access checked)"
+        from trytond.model.exceptions import AccessError
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import check_access, without_check_access
+
+        pool = Pool()
+        BaseObject = pool.get('real_estate.base_object')
+        Sheet = pool.get('real_estate.meter_reading.sheet')
+        ModelData = pool.get('ir.model.data')
+
+        company = create_company()
+        with set_company(company):
+            values = {'company': company.id,
+                'start_date': datetime.date(2025, 1, 1)}
+            with check_access():
+                # the client sends the default of collective_billing
+                prop, = BaseObject.create([dict(values, name='P',
+                            type='property', sequence=10,
+                            collective_billing=True)])
+                building, = BaseObject.create([dict(values, name='B',
+                            type='building', sequence=10, parent=prop.id)])
+                flat, = BaseObject.create([dict(values, name='W',
+                            type='object', sequence=10, parent=building.id,
+                            type_of_use='residential',
+                            use_class=ModelData.get_id('real_estate',
+                                'use_class_apartment'))])
+                self.assertEqual(flat.object_number, '10/10/10')
+                with without_check_access():
+                    BaseObject.write([prop], {'state': 'approved'})
+                # the number of the whole subtree is written by the module
+                BaseObject.write([building], {'sequence': 30})
+                self.assertEqual(
+                    BaseObject(flat.id).object_number, '10/30/10')
+                # ... but not by the user
+                with self.assertRaises(AccessError):
+                    BaseObject.write([flat], {'object_number': 'X'})
+
+                sheet, = Sheet.create([{'base_object': building.id,
+                            'reading_date': datetime.date(2025, 12, 31)}])
+                self.assertEqual(sheet.property, prop)
+                Sheet.write([sheet], {'base_object': flat.id})
+                self.assertEqual(Sheet(sheet.id).property, prop)
+
+    @with_transaction()
+    def test_address_format_germany(self):
+        "The address format of Germany uses party_name and attn"
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import check_access
+
+        pool = Pool()
+        Country = pool.get('country.country')
+        Address = pool.get('real_estate.address')
+
+        company = create_company()
+        with set_company(company):
+            country, = (Country.search([('code', '=', 'DE')], limit=1)
+                or Country.create([{'name': 'Germany', 'code': 'DE'}]))
+            # like the client, with the street computed from its parts
+            with check_access():
+                address, = Address.create([{
+                            'street': 'Musterstraße 1',
+                            'street_name': 'Musterstraße',
+                            'building_number': '1', 'postal_code': '14163',
+                            'city': 'Berlin', 'country': country.id}])
+            self.assertIn('14163', address.full_address)
+            self.assertIn('Berlin', address.full_address)

@@ -12,7 +12,6 @@ from trytond.model import (
     DeactivableMixin, ModelSQL, ModelView, Unique, Workflow, fields,
     sequence_ordered)
 from trytond.model.exceptions import AccessError, ValidationError
-from trytond.modules.company.model import employee_field
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Bool, Eval, If
 from trytond.transaction import Transaction, without_check_access
@@ -247,18 +246,11 @@ class TaskType(
         return not models or model in models
 
     @classmethod
-    def create(cls, vlist):
-        return super().create([cls._set_all_models(v) for v in vlist])
-
-    @classmethod
-    def write(cls, *args):
-        actions = iter(args)
-        args = []
-        for records, values in zip(actions, actions):
-            if 'custom_models' in values:
-                values = cls._set_all_models(values)
-            args.extend((records, values))
-        super().write(*args)
+    def preprocess_values(cls, mode, values):
+        values = super().preprocess_values(mode, values)
+        if mode == 'create' or 'custom_models' in values:
+            values = cls._set_all_models(values)
+        return values
 
     @classmethod
     def _set_all_models(cls, values):
@@ -323,7 +315,7 @@ class Task(Workflow, ModelSQL, ModelView):
     # Not statically readonly: the client must send it when a task is
     # created on the contract's 'Tasks' tab (parent field)
     contract = fields.Many2One('real_estate.contract', "Contract",
-        ondelete='CASCADE', states={'readonly': True},
+        ondelete='CASCADE', states={'editable': False},
         help="Contract of the reference (derived).")
     property = fields.Many2One('real_estate.base_object', "Property",
         readonly=True, ondelete='CASCADE',
@@ -343,7 +335,7 @@ class Task(Workflow, ModelSQL, ModelView):
         help="All members of the group see the task and are "
              "reminded.")
     responsible_party = fields.Many2One('party.party', "Responsible Party",
-        ondelete='SET NULL', states={'readonly': True},
+        readonly=True, ondelete='SET NULL',
         help="Party holding the responsible role of the type on the "
              "object of the task on the due date (e.g. administrator, "
              "caretaker).")
@@ -364,7 +356,8 @@ class Task(Workflow, ModelSQL, ModelView):
             ], "State", readonly=True, required=True, sort=False,
         help="Planned: step of a process not due yet (no due date, no "
              "reminder) - opened by the process.")
-    done_by = employee_field("Done by", states=['open', 'done', 'cancelled'])
+    done_by = fields.Many2One('company.employee', "Done by", readonly=True,
+        domain=[('company', '=', Eval('company', -1))])
     done_date = fields.Date("Done on", readonly=True)
     recurrence_months = fields.Integer("Recurrence (Months)",
         domain=[If(Bool(Eval('recurrence_months')),
@@ -735,12 +728,9 @@ class Task(Workflow, ModelSQL, ModelView):
         return values
 
     @classmethod
-    def create(cls, vlist):
-        pool = Pool()
-        Type = pool.get('real_estate.task.type')
-        user = Transaction().user
-        vlist = [v.copy() for v in vlist]
-        for values in vlist:
+    def preprocess_values(cls, mode, values):
+        values = super().preprocess_values(mode, values)
+        if mode == 'create':
             # Created on the contract's tab: the contract is the reference
             if not values.get('resource') and values.get('contract'):
                 values['resource'] = (
@@ -749,47 +739,46 @@ class Task(Workflow, ModelSQL, ModelView):
             elif not values.get('resource') and values.get('property'):
                 values['resource'] = (
                     f"real_estate.base_object,{values['property']}")
-        vlist = [cls._complete_values(v) for v in vlist]
-        for values in vlist:
-            type_ = (Type(values['task_type'])
-                if values.get('task_type') else None)
-            # Responsibility: given, else the defaults of the type (party
-            # role, creator on manual entry, user/group of the type)
-            no_responsible = (not values.get('responsible_user')
-                and not values.get('responsible_group'))
-            if type_ and (no_responsible or (type_.responsible_role
-                        and not values.get('responsible_party'))):
-                r_user, r_group, r_party = cls._default_responsible(type_,
-                    cls._resource_instance(values.get('resource')),
-                    values.get('due_date'), values.get('company'),
-                    manual=not values.get('automatic'))
-                if not values.get('responsible_party'):
-                    values['responsible_party'] = (
-                        r_party.id if r_party else None)
-                if no_responsible:
-                    values['responsible_user'] = (
-                        r_user.id if r_user else None)
-                    values['responsible_group'] = (
-                        r_group.id if r_group else None)
-            # Nobody responsible at all: the creator
-            if (not values.get('responsible_user')
-                    and not values.get('responsible_group') and user):
-                values['responsible_user'] = user
-            if type_ and 'recurrence_months' not in values:
-                values['recurrence_months'] = type_.recurrence_months
-            if (type_ and values.get('due_date')
-                    and not values.get('remind_date')):
-                values['remind_date'] = values['due_date'] - (
-                    datetime.timedelta(days=type_.remind_days or 0))
-        return super().create(vlist)
+        values = cls._complete_values(values)
+        if mode == 'create':
+            cls._complete_responsible(values)
+        return values
 
     @classmethod
-    def write(cls, *args):
-        actions = iter(args)
-        args = []
-        for records, values in zip(actions, actions):
-            args.extend((records, cls._complete_values(values)))
-        super().write(*args)
+    def _complete_responsible(cls, values):
+        "Responsibility, recurrence and reminder of a new task"
+        Type = Pool().get('real_estate.task.type')
+        user = Transaction().user
+        type_ = (Type(values['task_type'])
+            if values.get('task_type') else None)
+        # Responsibility: given, else the defaults of the type (party
+        # role, creator on manual entry, user/group of the type)
+        no_responsible = (not values.get('responsible_user')
+            and not values.get('responsible_group'))
+        if type_ and (no_responsible or (type_.responsible_role
+                    and not values.get('responsible_party'))):
+            r_user, r_group, r_party = cls._default_responsible(type_,
+                cls._resource_instance(values.get('resource')),
+                values.get('due_date'), values.get('company'),
+                manual=not values.get('automatic'))
+            if not values.get('responsible_party'):
+                values['responsible_party'] = (
+                    r_party.id if r_party else None)
+            if no_responsible:
+                values['responsible_user'] = (
+                    r_user.id if r_user else None)
+                values['responsible_group'] = (
+                    r_group.id if r_group else None)
+        # Nobody responsible at all: the creator
+        if (not values.get('responsible_user')
+                and not values.get('responsible_group') and user):
+            values['responsible_user'] = user
+        if type_ and 'recurrence_months' not in values:
+            values['recurrence_months'] = type_.recurrence_months
+        if (type_ and values.get('due_date')
+                and not values.get('remind_date')):
+            values['remind_date'] = values['due_date'] - (
+                datetime.timedelta(days=type_.remind_days or 0))
 
     @classmethod
     def validate_fields(cls, tasks, field_names):
@@ -910,7 +899,8 @@ class Task(Workflow, ModelSQL, ModelView):
         User = pool.get('res.user')
         user = Transaction().user
         admin = ModelData.get_id('real_estate', 'group_real_estate_admin')
-        if user and admin not in User.get_groups():
+        if (user and not User.is_administrator()
+                and admin not in User.get_groups()):
             for task in tasks:
                 if task.create_uid.id != user:
                     raise AccessError(gettext(
@@ -994,7 +984,8 @@ class Task(Workflow, ModelSQL, ModelView):
             'origin_key': origin_key,
             'automatic': True,
             }
-        task, = cls.create([values])
+        with without_check_access():
+            task, = cls.create([values])
         return task
 
     @classmethod

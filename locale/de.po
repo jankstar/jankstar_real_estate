@@ -14800,6 +14800,10 @@ msgctxt "field:real_estate.contract.handover,signed_document:"
 msgid "Signed Report"
 msgstr "Unterschriebenes Protokoll"
 
+msgctxt "field:real_estate.contract.handover,signed_resources:"
+msgid "Resources of the Signed Report"
+msgstr "Bezüge des unterschriebenen Protokolls"
+
 msgctxt "field:real_estate.contract.handover,state:"
 msgid "State"
 msgstr "Status"

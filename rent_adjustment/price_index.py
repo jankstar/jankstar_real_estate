@@ -779,11 +779,11 @@ class IndexCapRule(DeactivableMixin, ModelSQL, ModelView):
     valid_to = fields.Date("Valid to",
         domain=[If(Bool(Eval('valid_to')) & Bool(Eval('valid_from')),
                 ('valid_to', '>=', Eval('valid_from', None)), ())])
-    threshold_percent = fields.Numeric("Threshold (%)", digits=(16, 2),
+    threshold_percent = fields.Numeric("Threshold (%)", digits=(15, 2),
         required=True,
         help="Yearly index change counted in full.")
     excess_share_percent = fields.Numeric("Share of Excess (%)",
-        digits=(16, 2), required=True,
+        digits=(15, 2), required=True,
         help="Share of the change above the threshold that is counted.")
     tight_market_only = fields.Boolean("Tight Housing Market Only",
         help="Only for properties in a tight housing market area.")
@@ -793,6 +793,14 @@ class IndexCapRule(DeactivableMixin, ModelSQL, ModelView):
     def __setup__(cls):
         super().__setup__()
         cls._order.insert(0, ('valid_from', 'DESC'))
+
+    @classmethod
+    def __post_setup__(cls):
+        super().__post_setup__()
+        # A rule is prepared while it is inactive (default): the fields stay
+        # editable, against DeactivableMixin
+        for field in cls._fields.values():
+            field.states.pop('readonly', None)
 
     @classmethod
     def default_active(cls):

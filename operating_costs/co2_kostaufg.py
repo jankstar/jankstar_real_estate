@@ -61,13 +61,13 @@ class Co2KostAufgConsumption(DeactivableMixin, sequence_ordered(), ModelSQL, Mod
     date_from = fields.Date("Date From", required=True)
     date_to = fields.Date("Date To", required=True)
 
-    consumption_kwh = fields.Numeric("Consumption (kWh)", digits=(16, 2),
+    consumption_kwh = fields.Numeric("Consumption (kWh)", digits=(15, 2),
         required=True)
 
     co2_kg_per_kwh = fields.Numeric("CO2 (kg per kWh)", digits=(8, 5),
         required=True)
 
-    co2_emission_kg = fields.Numeric("CO2 Emission (kg)", digits=(16, 3),
+    co2_emission_kg = fields.Numeric("CO2 Emission (kg)", digits=(14, 3),
         help="Pre-filled as Consumption x CO2 (kg per kWh) when those "
              "fields change; can be overridden, e.g. with the supplier's "
              "own figure.")
@@ -81,12 +81,12 @@ class Co2KostAufgConsumption(DeactivableMixin, sequence_ordered(), ModelSQL, Mod
             ('vat_rate', '<=', 100),
             ])
 
-    co2_cost_net = fields.Numeric("CO2 Cost (net)", digits=(16, 2),
+    co2_cost_net = fields.Numeric("CO2 Cost (net)", digits=(15, 2),
         help="Pre-filled as Consumption x CO2 Price when those fields "
              "change; can be overridden, e.g. with the supplier's own "
              "invoice amount.")
 
-    co2_cost_gross = fields.Numeric("CO2 Cost (gross)", digits=(16, 2),
+    co2_cost_gross = fields.Numeric("CO2 Cost (gross)", digits=(15, 2),
         help="Pre-filled as CO2 Cost (net) x (1 + VAT Rate); can be "
              "overridden, e.g. with the supplier's own invoice amount.")
 
@@ -199,7 +199,7 @@ class Co2EmissionShare(sequence_ordered(), ModelSQL, ModelView):
     __name__ = 'real_estate.co2_emission_share'
 
     emission_limit = fields.Numeric("CO2 Emission (kg per m² per year)",
-        digits=(16, 2), required=True,
+        digits=(15, 2), required=True,
         help="Exclusive upper threshold of this tier (the tier applies "
              "while the value stays below this limit). The highest "
              "configured tier (by sequence) is always treated as an "
@@ -238,7 +238,7 @@ class Co2EmissionShare(sequence_ordered(), ModelSQL, ModelView):
         are configured."""
         if value is None:
             return None
-        rows = cls.search([])
+        rows = list(cls.search([]))
         for row in rows:
             if value < row.emission_limit:
                 return row

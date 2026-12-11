@@ -312,7 +312,7 @@ class RentSurveyVersion(ModelSQL, ModelView):
         'real_estate.rent_survey.version-measurement.type', 'version',
         'measurement_type', "Further Measurements", states=_locked,
         help="Shown in the protocol (e.g. number of rooms).")
-    group_percent = fields.Numeric("Group Effect (%)", digits=(16, 2),
+    group_percent = fields.Numeric("Group Effect (%)", digits=(15, 2),
         states={
             'invisible': Eval('method') != 'table',
             'readonly': Eval('locked', False),
@@ -326,14 +326,14 @@ class RentSurveyVersion(ModelSQL, ModelView):
             },
         help="Positive and negative groups are netted against each other.")
     spread_lower_percent = fields.Numeric("Spread Lower (%)",
-        digits=(16, 2),
+        digits=(15, 2),
         states={
             'invisible': Eval('method') != 'regression',
             'readonly': Eval('locked', False),
             },
         help="E.g. -15: lower value = result - 15 %.")
     spread_upper_percent = fields.Numeric("Spread Upper (%)",
-        digits=(16, 2),
+        digits=(15, 2),
         states={
             'invisible': Eval('method') != 'regression',
             'readonly': Eval('locked', False),
@@ -633,10 +633,10 @@ class RentSurveyDimensionClass(_VersionChild, sequence_ordered(), ModelSQL,
         'on_change_with_version', searcher='search_version')
     code = fields.Char("Code", required=True)
     name = fields.Char("Name", required=True)
-    value_min = fields.Numeric("From Value", digits=(16, 2),
+    value_min = fields.Numeric("From Value", digits=(15, 2),
         help="Derived class: value_min <= value < value_max (empty = "
              "open), e.g. year of construction 1950 to 1965.")
-    value_max = fields.Numeric("To Value (excl.)", digits=(16, 2))
+    value_max = fields.Numeric("To Value (excl.)", digits=(15, 2))
     manual_only = fields.Boolean("Manual Only",
         help="Assigned manually only, never derived (e.g. special "
              "classes).")
@@ -695,13 +695,13 @@ class RentSurveyCell(_VersionChild, ModelSQL, ModelView):
         help="Exactly one class per classification feature.")
     classes_text = fields.Function(fields.Char("Classes"),
         'get_classes_text')
-    area_min = fields.Numeric("Area from", digits=(16, 2),
+    area_min = fields.Numeric("Area from", digits=(15, 2),
         help="area_min <= living space < area_max (empty = open).")
-    area_max = fields.Numeric("Area to (excl.)", digits=(16, 2))
-    lower = fields.Numeric("Lower Value", digits=(16, 2))
-    mean = fields.Numeric("Mean Value", digits=(16, 2), required=True,
+    area_max = fields.Numeric("Area to (excl.)", digits=(15, 2))
+    lower = fields.Numeric("Lower Value", digits=(15, 2))
+    mean = fields.Numeric("Mean Value", digits=(15, 2), required=True,
         help="Regression: base value.")
-    upper = fields.Numeric("Upper Value", digits=(16, 2))
+    upper = fields.Numeric("Upper Value", digits=(15, 2))
     qualified = fields.Boolean("Qualified",
         help="Cell within the qualified scope of the rent survey.")
     note = fields.Char("Note")
@@ -822,7 +822,7 @@ class RentSurveyFeature(_VersionChild, sequence_ordered(), ModelSQL,
             ], "Effect", required=True, sort=False,
         help="Vote: counts for the majority of the group. Percent / "
              "amount: surcharge or reduction (sign by the direction).")
-    value = fields.Numeric("Value", digits=(16, 2),
+    value = fields.Numeric("Value", digits=(15, 2),
         states={
             'invisible': Eval('effect') == 'vote',
             'required': Eval('effect') != 'vote',
@@ -839,9 +839,9 @@ class RentSurveyFeature(_VersionChild, sequence_ordered(), ModelSQL,
         "Automatic by Measurement", ondelete='RESTRICT',
         help="Set automatically when the measurement of the object of the "
              "level is within the range.")
-    auto_min = fields.Numeric("Automatic from", digits=(16, 2),
+    auto_min = fields.Numeric("Automatic from", digits=(15, 2),
         states={'invisible': ~Eval('auto_measurement_type')})
-    auto_max = fields.Numeric("Automatic to (excl.)", digits=(16, 2),
+    auto_max = fields.Numeric("Automatic to (excl.)", digits=(15, 2),
         states={'invisible': ~Eval('auto_measurement_type')})
     exclusive_with = fields.Many2Many(
         'real_estate.rent_survey.feature-feature', 'feature', 'other',
@@ -1291,10 +1291,12 @@ class BaseObjectRentSurveyValue(ModelSQL, ModelView):
                 'required': Eval('kind') == 'feature',
                 }),
         'get_survey_feature', setter='set_codes')
+    # Not readonly but not editable: copied with the object also by the
+    # client (a copy resets readonly fields to their default)
     dimension_code = fields.Char("Classification Feature Code",
-        readonly=True)
-    class_code = fields.Char("Class Code", readonly=True)
-    feature_code = fields.Char("Feature Code", readonly=True)
+        states={'editable': False})
+    class_code = fields.Char("Class Code", states={'editable': False})
+    feature_code = fields.Char("Feature Code", states={'editable': False})
     name = fields.Function(fields.Char("Name"), 'get_name',
         searcher='search_name')
     valid_from = fields.Date("Valid from")
@@ -2046,14 +2048,14 @@ class RentSurveyCalculation(Workflow, ModelSQL, ModelView):
     inputs_json = fields.Text("Inputs", readonly=True)
     cell = fields.Many2One('real_estate.rent_survey.cell', "Table Cell",
         readonly=True)
-    lower = fields.Numeric("Lower Value", digits=(16, 2), readonly=True)
-    mean = fields.Numeric("Mean Value", digits=(16, 2), readonly=True)
-    upper = fields.Numeric("Upper Value", digits=(16, 2), readonly=True)
+    lower = fields.Numeric("Lower Value", digits=(15, 2), readonly=True)
+    mean = fields.Numeric("Mean Value", digits=(15, 2), readonly=True)
+    upper = fields.Numeric("Upper Value", digits=(15, 2), readonly=True)
     group_results = fields.Text("Group Results", readonly=True)
     net_votes = fields.Integer("Net Groups", readonly=True)
-    rent_per_sqm = fields.Numeric("Rent per m²", digits=(16, 2),
+    rent_per_sqm = fields.Numeric("Rent per m²", digits=(15, 2),
         readonly=True)
-    area = fields.Numeric("Living Space", digits=(16, 2), readonly=True)
+    area = fields.Numeric("Living Space", digits=(15, 2), readonly=True)
     currency = fields.Function(fields.Many2One('currency.currency',
             "Currency"), 'on_change_with_currency')
     comparative_rent = fields.Function(Monetary("Comparative Rent",
@@ -2068,10 +2070,10 @@ class RentSurveyCalculation(Workflow, ModelSQL, ModelView):
             ], "Check", readonly=True, sort=False)
     check_message = fields.Text("Check Messages", readonly=True)
     accepted_rent_per_sqm = fields.Numeric("Accepted Rent per m²",
-        digits=(16, 2),
-        states={'readonly': Eval('state') != 'calculated'})
+        digits=(15, 2),
+        states={'editable': Eval('state') == 'calculated'})
     deviation_reason = fields.Text("Reason",
-        states={'readonly': Eval('state') != 'calculated'},
+        states={'editable': Eval('state') == 'calculated'},
         help="Required for the acceptance with warnings or a different "
              "accepted rent per m².")
     accepted_by = fields.Many2One('res.user', "Accepted by", readonly=True)
@@ -2145,17 +2147,16 @@ class RentSurveyCalculation(Workflow, ModelSQL, ModelView):
         return [('base_object.rec_name',) + tuple(clause[1:])]
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         BaseObject = Pool().get('real_estate.base_object')
-        vlist = [v.copy() for v in vlist]
-        for values in vlist:
-            if values.get('base_object'):
-                obj = BaseObject(values['base_object'])
-                building = _ancestor(obj, 'building')
-                prop = _ancestor(obj, 'property')
-                values['building'] = building.id if building else None
-                values['property'] = prop.id if prop else None
-        return super().create(vlist)
+        values = super().preprocess_values(mode, values)
+        if mode == 'create' and values.get('base_object'):
+            obj = BaseObject(values['base_object'])
+            building = _ancestor(obj, 'building')
+            prop = _ancestor(obj, 'property')
+            values['building'] = building.id if building else None
+            values['property'] = prop.id if prop else None
+        return values
 
     @classmethod
     def check_modification(cls, mode, records, values=None, external=False):

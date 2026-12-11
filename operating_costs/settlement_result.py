@@ -52,14 +52,14 @@ class CostShare(DeactivableMixin, ModelSQL, ModelView):
         fields.Selection('get_allocation_rules', 'Allocation Rule'),
         'on_change_with_allocation_rule')
 
-    value_share = fields.Float('Value Share', digits=(16, 4),
+    value_share = fields.Float('Value Share', digits=(13, 4),
         states={'readonly': True},)
 
     heating_billing_mode = fields.Function(
         fields.Selection('get_heating_billing_modes', 'Heating Cost Billing'),
         'on_change_with_heating_billing_mode')
 
-    consumption_share = fields.Float('Consumption Share', digits=(16, 4),
+    consumption_share = fields.Float('Consumption Share', digits=(13, 4),
         states={
             'invisible': ~Eval('heating_billing_mode').in_(
                 ['central_heating', 'central_hot_water']),
@@ -70,7 +70,7 @@ class CostShare(DeactivableMixin, ModelSQL, ModelView):
              "settlement unit) - moved here instead of 'Value Share', "
              "see 'real_estate.settlement_unit.heating_billing_mode'.")
 
-    area_share = fields.Float('Area Share', digits=(16, 4),
+    area_share = fields.Float('Area Share', digits=(13, 4),
         states={
             'invisible': ~Eval('heating_billing_mode').in_(
                 ['central_heating', 'central_hot_water']),
@@ -323,8 +323,9 @@ class SettlementResult(ModelSQL, ModelView):
     advanced_payment = Monetary('Advanced Payment', currency='currency', digits='currency',
         states={'readonly': True})
 
+    # editable: set by on_change_actual_costs, so the client sends it
     refund_receivable = Monetary('Refund/Receivable', currency='currency', digits='currency',
-        states={'readonly': True})
+        states={'editable': False})
 
     invoice = fields.Many2One('account.invoice', 'Invoice',
         ondelete='SET NULL',

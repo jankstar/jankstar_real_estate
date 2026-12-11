@@ -813,10 +813,10 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
         required=True,
         sort=False,
         states={
-            'readonly': (
-                (Eval('state') != 'draft')
-                | ~Bool(Eval('c_type'))
-                | ~Eval('c_type_multi_use', False)),
+            'editable': (
+                (Eval('state') == 'draft')
+                & Bool(Eval('c_type'))
+                & Eval('c_type_multi_use', False)),
             }
         )
 
@@ -839,7 +839,7 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
         )
 
     currency = fields.Many2One('currency.currency', 'Currency',
-        states={'readonly': True},
+        states={'editable': False},
         required=True)
 
     start_date = fields.Date('Start Date',
@@ -854,7 +854,8 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
 
     end_date = fields.Date('End Date',
         states={
-            'readonly': (Eval('state') != 'draft') | Bool(Eval('unlimited', True)),
+            'editable': (
+                (Eval('state') == 'draft') & ~Bool(Eval('unlimited', True))),
             'required': ~Bool(Eval('unlimited', True)),
             },
         domain=[If(Bool(Eval('end_date')), ('end_date', '>=', Eval('start_date', None)), ())],
@@ -866,7 +867,7 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
                 If(Bool(Eval('start_date') & Eval('start_booking_date')), ('start_booking_date', '>=', Eval('start_date', None)), ())],
         )
 
-    contract_number = fields.Char("No", states={'readonly': True})
+    contract_number = fields.Char("No", states={'editable': False})
 
     sequence = fields.Integer("Sequence", required=True,
         states={'readonly': (Eval('state') != 'draft')})
@@ -886,7 +887,7 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
     contractual_partner = fields.Many2One(
         'party.party', "Contractual Partner", ondelete='CASCADE',
         states={
-            'readonly': (Eval('terms', [0]) | (Eval('state') != 'draft')),
+            'editable': ~(Eval('terms', [0]) | (Eval('state') != 'draft')),
             'invisible': ~Bool(Eval('parties', [])),
             },
         domain=[('id', 'in', Eval('main_tenant_party_ids', []))],
@@ -934,9 +935,7 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
             ('running', 'Running'),
             ('terminated', 'Terminated'),
             ('cancelled', 'Cancelled'),
-            ], "State", sort=False,
-            states={'readonly': True},
-            )
+            ], "State", sort=False, readonly=True)
 
     items = fields.One2Many('real_estate.contract.item', 'contract', 'Items',
         order=[
@@ -1373,7 +1372,7 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
                 Warning = pool.get('res.user.warning')
                 key = Warning.format(
                     'contract_partner_change_draft_invoices',
-                    [contract] + draft_invoices)
+                    [contract] + list(draft_invoices))
                 if Warning.check(key):
                     raise ContractPartnerChangeDraftInvoicesWarning(
                         key, gettext(

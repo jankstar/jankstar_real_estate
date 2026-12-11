@@ -396,7 +396,7 @@ class OcDocument(Workflow, ModelSQL, ModelView):
                 ('property', '!=',
                     self.property.id if self.property else None),
                 ], limit=10)
-        return [d.id for d in own + others]
+        return [d.id for d in [*own, *others]]
 
     # --- creation from postings ------------------------------------------
 
@@ -508,11 +508,12 @@ class OcDocument(Workflow, ModelSQL, ModelView):
         for doc in cls.browse([d.id for d in documents]):
             state = 'proposed' if doc._sums_match() else 'open'
             if doc.state != state:
-                cls.write([doc], {
-                        'state': state,
-                        'confirmed_by': None,
-                        'confirmed_date': None,
-                        })
+                with without_check_access():
+                    cls.write([doc], {
+                            'state': state,
+                            'confirmed_by': None,
+                            'confirmed_date': None,
+                            })
 
     @classmethod
     def check_locked(cls, documents):
