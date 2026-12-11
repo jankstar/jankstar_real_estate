@@ -53,7 +53,7 @@ password); for other credentials set ``POSTGRESQL_URI`` on the call, e.g.
 
 .. code-block:: bash
 
-   # Full test matrix (sqlite + postgresql, py39–py313)
+   # Full test matrix (sqlite + postgresql, py310–py313)
    tox
 
    # Single environment

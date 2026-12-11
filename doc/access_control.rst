@@ -7,8 +7,9 @@ multiple groups.
 
 ``group_real_estate_admin`` — **Real Estate Administration**
    Full CRUD on all module models. Intended for system administrators and
-   property managers with unrestricted access. The built-in ``admin`` user
-   is automatically assigned to this group at installation.
+   property managers with unrestricted access. Users with the
+   flag *Administrator* (``res.user.administrator``, e.g. ``admin``) have
+   the rights of all groups and need no assignment.
 
 ``group_real_estate_object`` — **Real Estate Object**
    Full CRUD on property and object data (``base_object``, ``address``,
@@ -116,11 +117,8 @@ multiple groups.
    display wherever a party is referenced: contracts, invoices, lists...). Defined in ``group_party_access.xml``:
    a ``_default`` (no-group) ``ir.model.access`` row
    (``perm_read=True``, the rest ``False``) plus one full-CRUD row for
-   ``group_party_access`` itself. The built-in ``admin`` user is
-   auto-assigned to this group at installation (``res.user-res.group``),
-   matching how core's own ``group_account``/``group_account_admin`` and
-   this module's own ``group_real_estate_admin`` already do, so the
-   out-of-the-box admin account is not locked out.
+   ``group_party_access`` itself. Users with the flag
+   *Administrator* have the rights of all groups.
 
    .. warning::
       Groups of optional modules (``sale``, ``purchase``, ...) are not

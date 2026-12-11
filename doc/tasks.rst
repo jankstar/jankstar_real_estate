@@ -338,7 +338,8 @@ Handover reports
    keys (type, description, quantity; for a move-out the quantity of the
    move-in report is shown and deviations are marked), meter readings,
    general condition, swept clean, agreements and the scan of the signed
-   report (``signed_document``, copied once as attachment to the contract -
+   report (``signed_document``, chosen from the attachments of the
+   report, its contract and its objects; copied once as attachment to the contract -
    same stored file).
 
    Proposals (on creation, when choosing contract/kind, button *Apply

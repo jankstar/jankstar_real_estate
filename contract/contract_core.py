@@ -4,7 +4,7 @@
 'Contract Core'
 from trytond.model import (sequence_ordered,
     DeactivableMixin, ModelSQL, ModelView, Workflow, fields)
-from trytond.model.exceptions import ValidationError
+from trytond.model.exceptions import AccessError, ValidationError
 from trytond.exceptions import UserWarning
 from trytond.i18n import gettext
 from trytond.pool import Pool
@@ -1581,6 +1581,16 @@ class Contract(Workflow, DeactivableMixin, base_object.re_sequence_ordered(), Mo
                     raise ContractPartnerChangedWarning(key, gettext(
                         'real_estate.msg_contract_partner_changed_has_bookings',
                         contract=contract.rec_name, party=old_partner.name))
+
+    @classmethod
+    def copy(cls, contracts, default=None):
+        """A contract cannot be duplicated: the copy would let the same
+        rental units again for the same period"""
+        if contracts:
+            raise AccessError(gettext(
+                'real_estate.msg_contract_no_copy',
+                contract=contracts[0].rec_name))
+        return []
 
     @classmethod
     def write(cls, *args):

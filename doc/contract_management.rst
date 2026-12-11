@@ -103,6 +103,9 @@ Contract Management
      end, new sequence and without cash flow; contract log
      ``copy_terms``. The lines are built again on the server (the client
      sends only the copy flag and the new unit price)
+   - *Duplicate* is refused (``copy``): the copy would let the same rental
+     units again for the same period - create a new contract and use
+     *Copy Terms*
    - ``add_log`` appends timestamped ``ContractLog`` entries
    - ``next_item_sequence`` / ``next_term_sequence`` auto-increment helpers
    - ``sequence`` is only editable in ``draft``; readonly once

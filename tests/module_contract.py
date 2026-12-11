@@ -5,7 +5,7 @@
 import datetime
 from decimal import Decimal
 
-from trytond.model.exceptions import ValidationError
+from trytond.model.exceptions import AccessError, ValidationError
 from trytond.modules.real_estate.tests.common import (
     _StubNamed, _StubRecord, _StubSettlementUnit, _stub_contract, _stub_term)
 from trytond.pool import Pool
@@ -327,3 +327,13 @@ class ContractTests:
                     self.assertNotIn(
                         "Eval('state'",
                         str(Model._fields[field].states.get('readonly')))
+
+    @with_transaction()
+    def test_contract_no_copy(self):
+        "A contract cannot be duplicated"
+        Contract = Pool().get('real_estate.contract')
+
+        with self.assertRaisesRegex(AccessError, 'T-1'):
+            Contract.copy([Contract(contract_number='T-1',
+                        contractual_partner=None, rec_name='T-1')])
+        self.assertEqual(Contract.copy([]), [])

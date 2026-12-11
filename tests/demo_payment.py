@@ -15,7 +15,7 @@ Buchungssatz Verbindlichkeiten (Zahlungsausgang) je Kreditor:
 Beide Konten werden automatisch aus den offenen Buchungszeilen ermittelt
 (account.type.receivable bzw. account.type.payable = True). Nach dem Buchen
 werden jeweils alle offenen Posten auf dem Partnerkonto ausgeglichen
-(reconcile).
+(Standard-Assistent "Buchungszeilen abstimmen").
 
 Das Skript ist idempotent: Parteien ohne offene Forderungs-/
 Verbindlichkeitszeilen werden übersprungen.
@@ -46,7 +46,7 @@ import datetime
 import sys
 from decimal import Decimal
 
-from proteus import Model, config
+from proteus import Model, Wizard, config
 
 
 # ---------------------------------------------------------------------------
@@ -316,14 +316,18 @@ def book_payable_payment(company, party, open_lines, acc_bank, journal):
     return posted_payable_lines[0], payment_date
 
 
-def reconcile(open_lines, payment_line, date):
-    Reconciliation = Model.get('account.move.reconciliation')
+def reconcile(open_lines, payment_line):
+    """Reconcile the lines like a user in the client, with the standard wizard
+    "Reconcile Lines": account.move.line.reconciliation is read-only, the
+    lines cannot be written via the reconciliation. The payment equals the
+    balance of the open lines, so the wizard asks for no write-off. The
+    date of the reconciliation is the latest date of the lines."""
     MoveLine = Model.get('account.move.line')
     all_lines = [MoveLine(l.id) for l in open_lines] + [MoveLine(payment_line.id)]
-    recon = Reconciliation()
-    recon.date = date
-    recon.lines.extend(all_lines)
-    recon.save()
+    Wizard('account.move.reconcile_lines', all_lines)
+    if not all(MoveLine(l.id).reconciliation for l in all_lines):
+        raise RuntimeError(
+            f'Posten nicht ausgeglichen: {payment_line.rec_name}')
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +380,7 @@ def main():
             company, party, open_lines, acc_bank, journal,
         )
         if payment_line:
-            reconcile(open_lines, payment_line, payment_date)
+            reconcile(open_lines, payment_line)
             print(f'  → Offene Posten ausgeglichen.')
             booked += 1
         else:
@@ -404,7 +408,7 @@ def main():
             company, party, open_lines, acc_bank, journal,
         )
         if payment_line:
-            reconcile(open_lines, payment_line, payment_date)
+            reconcile(open_lines, payment_line)
             print(f'  → Offene Posten ausgeglichen.')
             booked_payable += 1
         else:
