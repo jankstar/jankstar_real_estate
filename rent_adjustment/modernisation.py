@@ -197,24 +197,24 @@ class ModernisationRule(ModelSQL, ModelView):
     valid_from = fields.Date("Valid from", required=True,
         help="The rule applies to measures announced on or after this "
              "date.")
-    rate_standard = fields.Numeric("Rate (%)", digits=(16, 2),
+    rate_standard = fields.Numeric("Rate (%)", digits=(15, 2),
         required=True, help="§ 559 para. 1 BGB.")
-    rate_heating = fields.Numeric("Rate Heating (%)", digits=(16, 2),
+    rate_heating = fields.Numeric("Rate Heating (%)", digits=(15, 2),
         required=True, help="§ 559e para. 1 BGB.")
     simplified_limit = Monetary("Limit Simplified Procedure",
         currency='currency', digits='currency', required=True,
         help="Costs per apartment (§ 559c para. 1 BGB).")
     simplified_maintenance_percent = fields.Numeric(
-        "Maintenance Flat Rate Simplified (%)", digits=(16, 2),
+        "Maintenance Flat Rate Simplified (%)", digits=(15, 2),
         required=True)
     heating_maintenance_percent = fields.Numeric(
-        "Maintenance Flat Rate Heating (%)", digits=(16, 2), required=True)
+        "Maintenance Flat Rate Heating (%)", digits=(15, 2), required=True)
     cap_years = fields.Integer("Cap Period (Years)", required=True)
-    cap_high = fields.Numeric("Cap per m²", digits=(16, 2), required=True,
+    cap_high = fields.Numeric("Cap per m²", digits=(15, 2), required=True,
         help="§ 559 para. 3a BGB.")
-    cap_low = fields.Numeric("Cap per m² (low rent)", digits=(16, 2),
+    cap_low = fields.Numeric("Cap per m² (low rent)", digits=(15, 2),
         required=True)
-    cap_threshold = fields.Numeric("Low Rent below per m²", digits=(16, 2),
+    cap_threshold = fields.Numeric("Low Rent below per m²", digits=(15, 2),
         required=True)
     cap_m_type = fields.Many2One('real_estate.measurement.type',
         "Cap Measurement", ondelete='RESTRICT',
@@ -222,14 +222,14 @@ class ModernisationRule(ModelSQL, ModelView):
              "m² (§ 559 para. 3a BGB, normally the living space) and the "
              "increase per m² in the announcement - without it there is "
              "no cap.")
-    cap_heating = fields.Numeric("Cap Heating per m²", digits=(16, 2),
+    cap_heating = fields.Numeric("Cap Heating per m²", digits=(15, 2),
         required=True, help="§ 559e BGB.")
     announcement_months = fields.Integer("Announcement Months",
         required=True, help="§ 555c para. 1 BGB.")
     extension_months = fields.Integer("Extension Months", required=True,
         help="§ 559b para. 2 BGB.")
     extension_tolerance_percent = fields.Numeric(
-        "Extension Tolerance (%)", digits=(16, 2), required=True)
+        "Extension Tolerance (%)", digits=(15, 2), required=True)
     simplified_lock_years = fields.Integer("Lock Simplified (Years)",
         required=True, help="§ 559c BGB.")
     currency = fields.Function(fields.Many2One('currency.currency',
@@ -311,10 +311,10 @@ class Modernisation(Workflow, ModelSQL, ModelView):
     planned_start = fields.Date("Planned Start", states=_editable)
     planned_duration = fields.Char("Planned Duration", states=_editable)
     actual_start = fields.Date("Actual Start",
-        states={'readonly': ~Eval('state').in_(['draft', 'announced',
+        states={'editable': Eval('state').in_(['draft', 'announced',
                     'in_progress'])})
     actual_end = fields.Date("Completed on",
-        states={'readonly': ~Eval('state').in_(['in_progress'])})
+        states={'editable': Eval('state').in_(['in_progress'])})
     expected_costs = Monetary("Expected Costs", currency='currency',
         digits='currency', states=_editable,
         help="Expected total costs (net) - basis of the announcement.")
@@ -382,7 +382,7 @@ class Modernisation(Workflow, ModelSQL, ModelView):
         help="Heat pump in a building before 1996: seasonal performance "
              "factor > 2.5 proven (§ 71o GEG).")
     announcement_date = fields.Date("Announcement Date",
-        states={'readonly': ~Eval('state').in_(['draft'])})
+        states={'editable': Eval('state').in_(['draft'])})
     cost_lines = fields.One2Many('real_estate.modernisation.cost',
         'modernisation', "Costs",
         states={'readonly': Eval('state').in_(['completed', 'settled',
@@ -619,17 +619,19 @@ class Modernisation(Workflow, ModelSQL, ModelView):
         pass
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         pool = Pool()
         ModelData = pool.get('ir.model.data')
         Sequence = pool.get('ir.sequence')
-        vlist = [v.copy() for v in vlist]
-        with without_check_access():
+        values = super().preprocess_values(mode, values)
+        if mode == 'create' and not values.get('number'):
             sequence = Sequence(ModelData.get_id('real_estate',
                     'sequence_modernisation'))
-            for values in vlist:
-                if not values.get('number'):
-                    values['number'] = sequence.get()
+            values['number'] = sequence.get()
+        return values
+
+    @classmethod
+    def create(cls, vlist):
         records = super().create(vlist)
         cls._start_processes(records)
         return records
@@ -1605,10 +1607,12 @@ class ModernisationPlannedValue(ModelSQL, ModelView):
                 'required': Eval('kind') == 'feature',
                 }),
         'get_survey_feature', setter='set_codes')
+    # Not readonly but not editable: copied with the object also by the
+    # client (a copy resets readonly fields to their default)
     dimension_code = fields.Char("Classification Feature Code",
-        readonly=True)
-    class_code = fields.Char("Class Code", readonly=True)
-    feature_code = fields.Char("Feature Code", readonly=True)
+        states={'editable': False})
+    class_code = fields.Char("Class Code", states={'editable': False})
+    feature_code = fields.Char("Feature Code", states={'editable': False})
     measurement_type = fields.Many2One('real_estate.measurement.type',
         "Measurement Type", ondelete='RESTRICT',
         domain=[('is_group', '=', False)],
@@ -1617,7 +1621,7 @@ class ModernisationPlannedValue(ModelSQL, ModelView):
             'required': Eval('kind') == 'measurement',
             },
         help="E.g. the energy consumption value after the modernisation.")
-    value = fields.Numeric("Value", digits=(16, 2),
+    value = fields.Numeric("Value", digits=(15, 2),
         states={
             'invisible': Eval('kind') != 'measurement',
             'required': Eval('kind') == 'measurement',
@@ -1746,7 +1750,7 @@ class ModernisationCalculation(ModelSQL, ModelView):
         readonly=True)
     currency = fields.Function(fields.Many2One('currency.currency',
             "Currency"), 'get_currency')
-    area = fields.Numeric("Living Space", digits=(16, 2), readonly=True)
+    area = fields.Numeric("Living Space", digits=(15, 2), readonly=True)
     costs = Monetary("Costs of the Unit", currency='currency',
         digits='currency', readonly=True)
     allocable = Monetary("Allocable Costs", currency='currency',
@@ -1760,9 +1764,9 @@ class ModernisationCalculation(ModelSQL, ModelView):
     rent_after = Monetary("Rent after § 559", currency='currency',
         digits='currency', readonly=True)
     rent_per_sqm_before = fields.Numeric("Comparative Rent per m² before",
-        digits=(16, 2), readonly=True)
+        digits=(15, 2), readonly=True)
     rent_per_sqm_after = fields.Numeric("Comparative Rent per m² after",
-        digits=(16, 2), readonly=True)
+        digits=(15, 2), readonly=True)
     comparative_before = Monetary("Comparative Rent before",
         currency='currency', digits='currency', readonly=True)
     comparative_after = Monetary("Comparative Rent after",
@@ -1787,9 +1791,9 @@ class ModernisationCalculation(ModelSQL, ModelView):
         currency='currency', digits='currency', readonly=True)
     annual_558 = Monetary("Additional Rent p. a. § 558",
         currency='currency', digits='currency', readonly=True)
-    yield_559 = fields.Numeric("Yield § 559 (%)", digits=(16, 2),
+    yield_559 = fields.Numeric("Yield § 559 (%)", digits=(15, 2),
         readonly=True, help="Additional rent p. a. / costs of the unit.")
-    yield_558 = fields.Numeric("Yield § 558 (%)", digits=(16, 2),
+    yield_558 = fields.Numeric("Yield § 558 (%)", digits=(15, 2),
         readonly=True, help="Additional rent p. a. / costs of the unit.")
     message = fields.Text("Messages", readonly=True)
 
@@ -1858,7 +1862,7 @@ class ModernisationCost(sequence_ordered(), ModelSQL, ModelView):
         help="Share of maintenance costs that cannot be allocated (§ 559 "
              "para. 2 BGB) - flat rate with the simplified and the "
              "heating variant.")
-    maintenance_value = fields.Numeric("Maintenance Value", digits=(16, 2),
+    maintenance_value = fields.Numeric("Maintenance Value", digits=(15, 2),
         states={'invisible': ~Eval('maintenance_mode').in_(
                     ['percent', 'amount'])})
     unit = fields.Many2One('real_estate.modernisation.unit', "Rental Unit",
@@ -1987,7 +1991,7 @@ class ModernisationUnit(ModelSQL, ModelView):
         help="Letting with option to VAT (§ 9 UStG): costs on a net basis, "
              "else gross.")
     allocation_quantity = fields.Numeric("Allocation Quantity",
-        digits=(16, 4),
+        digits=(13, 4),
         states={'invisible': ~Eval('_parent_modernisation', {}).get(
                 'allocation_key', 'measurement').in_(
                     ['measurement', 'manual'])},
@@ -1995,7 +1999,7 @@ class ModernisationUnit(ModelSQL, ModelView):
              "manual (e.g. number of windows).")
     rent = fields.Function(Monetary("Current Rent", currency='currency',
             digits='currency'), 'get_rent')
-    share = fields.Function(fields.Numeric("Share (%)", digits=(16, 4)),
+    share = fields.Function(fields.Numeric("Share (%)", digits=(13, 4)),
         'get_allocation')
     allocated_costs = fields.Function(Monetary("Allocable Costs",
             currency='currency', digits='currency'), 'get_allocation')

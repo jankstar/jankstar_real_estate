@@ -649,23 +649,26 @@ def setup_cost_types(company):
 
 def setup_task_rules(company):
     print('E4 Aufgabenregeln')
+    Rule = Model.get('real_estate.task.rule')
     for code in sorted(set(TASK_RULES_ACTIVE) | set(TASK_RULES_COMPANY),
             key=(TASK_RULES_COMPANY + TASK_RULES_ACTIVE).index):
         rule = xml_record('real_estate.task.rule', f'task_rule_{code}')
         name = f'{code.upper()} {rule.name}'
-        changed = False
+        values = {}
         if code in TASK_RULES_ACTIVE:
             if rule.active:
                 report('vorhanden', f'{name}: aktiv')
             else:
-                rule.active = True
+                values['active'] = True
                 report('gesetzt', f'{name}: aktiv')
-                changed = True
         if code in TASK_RULES_COMPANY:
-            changed |= set_m2o(rule, 'company', company,
-                f'{name}: Gesellschaft')
-        if changed:
-            rule.save()
+            if set_m2o(rule, 'company', company, f'{name}: Gesellschaft'):
+                values['company'] = company.id
+        if values:
+            # The fields of an inactive rule are read-only for the client -
+            # written without the access check
+            Rule.write([rule], values, dict(
+                    config.get_config().context, _check_access=False))
 
 
 def setup_cron(company):

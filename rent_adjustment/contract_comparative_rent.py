@@ -119,12 +119,12 @@ class ContractRentAdjustment(metaclass=PoolMeta):
 def _term_chain(term):
     "Terms of the chain of 'term': same contract, term type and item"
     Term = Pool().get('real_estate.contract.term')
-    return Term.search([
-            ('contract', '=', term.contract.id),
-            ('term_type', '=', term.term_type.id),
-            ('reference_item', '=',
-                term.reference_item.id if term.reference_item else None),
-            ], order=[('valid_from', 'ASC'), ('id', 'ASC')])
+    return list(Term.search([
+                ('contract', '=', term.contract.id),
+                ('term_type', '=', term.term_type.id),
+                ('reference_item', '=',
+                    term.reference_item.id if term.reference_item else None),
+                ], order=[('valid_from', 'ASC'), ('id', 'ASC')]))
 
 
 def _amount(term):
@@ -376,7 +376,7 @@ class ContractTermAdjustment(metaclass=PoolMeta):
         currency='currency', digits='currency', states=_states_comparative,
         help="Increases for modernisation and operating costs (§§ 559, 560 "
              "BGB) within the three years - not counted for the cap.")
-    cap_percent = fields.Numeric("Cap (%)", digits=(16, 2),
+    cap_percent = fields.Numeric("Cap (%)", digits=(15, 2),
         states=_states_comparative,
         help="20 %, 15 % with a regulation for the property (§ 558 para. 3 "
              "BGB).")
@@ -755,8 +755,8 @@ class NewLettingCheckLine(ModelView):
         readonly=True)
     currency = fields.Many2One('currency.currency', "Currency",
         readonly=True)
-    area = fields.Numeric("Living Space", digits=(16, 2), readonly=True)
-    rent_per_sqm = fields.Numeric("Comparative Rent per m²", digits=(16, 2),
+    area = fields.Numeric("Living Space", digits=(15, 2), readonly=True)
+    rent_per_sqm = fields.Numeric("Comparative Rent per m²", digits=(15, 2),
         readonly=True)
     comparative_amount = Monetary("Comparative Rent", currency='currency',
         digits='currency', readonly=True)
@@ -770,7 +770,7 @@ class NewLettingCheckLine(ModelView):
     current_amount = Monetary("Current Rent", currency='currency',
         digits='currency', readonly=True)
     deviation_percent = fields.Numeric("Above Comparative Rent (%)",
-        digits=(16, 2), readonly=True)
+        digits=(15, 2), readonly=True)
     result = fields.Char("Result", readonly=True)
     above = fields.Boolean("Above the Limit", readonly=True)
     apply = fields.Boolean("Adjust",

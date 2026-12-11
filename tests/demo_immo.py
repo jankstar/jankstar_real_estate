@@ -555,7 +555,7 @@ def create_inspection_plans(prop, company, responsible=None,
             # first due date of the plan
             last_done = previous_due(due, types[0])
             Plan.write([plan], {'last_done_date': last_done},
-                config.get_config().context)
+                dict(config.get_config().context, _check_access=False))
         print(f'  Prüfpläne: {types[0].name} für {len(buildings)} Gebäude '
               f'(zuletzt erledigt {last_done:%d.%m.%Y})')
 

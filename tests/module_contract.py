@@ -5,7 +5,7 @@
 import datetime
 from decimal import Decimal
 
-from trytond.model.exceptions import ValidationError
+from trytond.model.exceptions import AccessError, ValidationError
 from trytond.modules.real_estate.tests.common import (
     _StubNamed, _StubRecord, _StubSettlementUnit, _stub_contract, _stub_term)
 from trytond.pool import Pool
@@ -303,3 +303,37 @@ class ContractTests:
         with self.assertRaises(ValidationError):
             ContractTerm._check_amount_sign([
                     term(rent, Decimal(-1), Decimal('800'))])
+
+    @with_transaction()
+    def test_contract_client_access(self):
+        "Fields sent by the client with a new contract, term or result"
+        pool = Pool()
+
+        # A field set by the client (default, on_change) must not be
+        # readonly by states: the server refuses the values of readonly
+        # fields, 'editable' applies to the client only
+        for name, fields_ in [
+                ('real_estate.contract', ['contract_number', 'currency',
+                        'type_of_use', 'end_date', 'contractual_partner']),
+                ('real_estate.contract.term', ['account', 'unit',
+                        'quantity']),
+                ('real_estate.settlement_result', ['refund_receivable']),
+                ]:
+            Model = pool.get(name)
+            for field in fields_:
+                with self.subTest(model=name, field=field):
+                    self.assertFalse(Model._fields[field].readonly)
+                    self.assertIn('editable', Model._fields[field].states)
+                    self.assertNotIn(
+                        "Eval('state'",
+                        str(Model._fields[field].states.get('readonly')))
+
+    @with_transaction()
+    def test_contract_no_copy(self):
+        "A contract cannot be duplicated"
+        Contract = Pool().get('real_estate.contract')
+
+        with self.assertRaisesRegex(AccessError, 'T-1'):
+            Contract.copy([Contract(contract_number='T-1',
+                        contractual_partner=None, rec_name='T-1')])
+        self.assertEqual(Contract.copy([]), [])

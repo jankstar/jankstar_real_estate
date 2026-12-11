@@ -14,6 +14,7 @@ class Cron(metaclass=PoolMeta):
         super().__setup__()
         cls.method.selection.append(
             ('real_estate.contract|cron_daily', "Real Estate Daily Tasks"))
+        cls.methods_company_needed.add('real_estate.contract|cron_daily')
 
 
 class Rule(metaclass=PoolMeta):

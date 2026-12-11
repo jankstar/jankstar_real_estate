@@ -1651,3 +1651,96 @@ class RentAdjustmentTests:
             Run.calculate([run])
             with self.assertRaises(ValidationError):
                 Run.approve([Run(run.id)])
+
+    @with_transaction()
+    def test_rent_adjustment_client_access(self):
+        "Numbers and derived fields set for a client (access checked)"
+        from trytond.model.exceptions import AccessError
+        from trytond.modules.company.tests import create_company, set_company
+        from trytond.transaction import check_access
+
+        pool = Pool()
+        BaseObject = pool.get('real_estate.base_object')
+        Run = pool.get('real_estate.contract.term.adjustment.run')
+        Calculation = pool.get('real_estate.rent_survey.calculation')
+        ModelData = pool.get('ir.model.data')
+
+        company = create_company()
+        with set_company(company), check_access():
+            values = {'company': company.id, 'sequence': 10,
+                'start_date': datetime.date(2025, 1, 1)}
+            prop, = BaseObject.create([dict(values, name='P',
+                        type='property')])
+            building, = BaseObject.create([dict(values, name='B',
+                        type='building', parent=prop.id)])
+            flat, = BaseObject.create([dict(values, name='W',
+                        type='object', parent=building.id,
+                        type_of_use='residential',
+                        use_class=ModelData.get_id('real_estate',
+                            'use_class_apartment'))])
+            run, = Run.create([{'procedure': 'comparative_rent',
+                        'key_date': datetime.date(2026, 10, 1)}])
+            self.assertTrue(run.run_id.startswith('AL-'))
+            with self.assertRaises(AccessError):
+                Run.write([run], {'run_id': 'X'})
+            calculation, = Calculation.create([{'base_object': flat.id,
+                        'key_date': datetime.date(2026, 11, 1),
+                        'accepted_rent_per_sqm': None,
+                        'deviation_reason': None}])
+            self.assertEqual(calculation.building, building)
+            self.assertEqual(calculation.property, prop)
+
+    def test_term_chain_is_list(self):
+        "The last record of a chain is reached by [-1] (BrowseList in 8.2)"
+        from unittest.mock import patch
+
+        from trytond.modules.real_estate.rent_adjustment import (
+            contract_comparative_rent)
+
+        class Found(tuple):
+            "Search result without negative index"
+            def __getitem__(self, index):
+                raise IndexError(index)
+
+        term = _StubRecord(contract=_StubRecord(id=1),
+            term_type=_StubRecord(id=1), reference_item=None)
+        with patch.object(contract_comparative_rent, 'Pool') as pool:
+            Term = pool.return_value.get.return_value
+            Term.search.return_value = Found(['a', 'b'])
+            chain = contract_comparative_rent._term_chain(term)
+        self.assertEqual(chain[-1], 'b')
+
+    @with_transaction()
+    def test_rent_survey_codes_copied(self):
+        "The codes are no readonly fields, a client copy would reset them"
+        pool = Pool()
+        for name in ['real_estate.base_object.rent_survey_value',
+                'real_estate.modernisation.planned_value']:
+            for field in ['dimension_code', 'class_code', 'feature_code']:
+                with self.subTest(model=name, field=field):
+                    self.assertFalse(pool.get(name)._fields[field].readonly)
+
+    @with_transaction()
+    def test_index_cap_rule_inactive(self):
+        "An inactive cap rule is created and changed by the client"
+        from trytond.transaction import check_access
+
+        Rule = Pool().get('real_estate.index_cap_rule')
+        self.assertFalse(Rule.default_active())
+        with check_access():
+            # the client sends all fields of a new record
+            rule, = Rule.create([{'name': 'R', 'active': False,
+                        'valid_from': None, 'valid_to': None,
+                        'threshold_percent': Decimal(3),
+                        'excess_share_percent': Decimal(50),
+                        'tight_market_only': True, 'comment': None}])
+            Rule.write([rule], {'threshold_percent': Decimal(4),
+                    'valid_from': datetime.date(2027, 1, 1)})
+            self.assertFalse(rule.active)
+            self.assertEqual(Rule(rule.id).threshold_percent, Decimal(4))
+            # an inactive rule does not apply
+            self.assertFalse(Rule.find(datetime.date(2027, 2, 1)))
+            Rule.write([rule], {'active': True, 'comment': 'X'})
+            Rule.write([rule], {'comment': 'Y'})
+        self.assertFalse(
+            [n for n, f in Rule._fields.items() if 'readonly' in f.states])

@@ -8,7 +8,7 @@ from trytond.model.exceptions import ValidationError
 from trytond.exceptions import UserWarning
 from trytond.i18n import gettext
 from trytond.pool import Pool
-from trytond.transaction import Transaction
+from trytond.transaction import Transaction, without_check_access
 from trytond.pyson import Eval, If
 from trytond import backend
 from trytond.modules.currency.fields import Monetary
@@ -659,7 +659,7 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
         ondelete='RESTRICT',
         states={
             'invisible': (Eval('term_type', None) == None),
-            'readonly': True,
+            'editable': False,
             },)
 
     payment_term = fields.Many2One(
@@ -677,15 +677,15 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
             'required': True,
             # With a measurement type the quantity is always the measured
             # value (see on_change_with_quantity)
-            'readonly': ((Eval('valid_to', None) != None)
-                | (Eval('term_type_m_type', None) != None)),
+            'editable': ((Eval('valid_to', None) == None)
+                & (Eval('term_type_m_type', None) == None)),
             'invisible': (Eval('term_type', None) == None),
             })
 
     unit = fields.Many2One('product.uom', 'Unit', ondelete='RESTRICT',
         states={
             'invisible': (Eval('term_type', None) == None),
-            'readonly': True,
+            'editable': False,
             },)
 
     unit_price = Monetary(
@@ -706,7 +706,7 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
         digits='currency', readonly=True,
         help="Agreed net amount of this step per rhythm period.")
     graduated_increase_percent = fields.Function(fields.Numeric(
-            "Increase (%)", digits=(16, 2),
+            "Increase (%)", digits=(15, 2),
             help="Increase of this step against the previous step - "
                  "information only."),
         'get_graduated_increase_percent')
@@ -746,7 +746,7 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
             "Amount", currency='currency', digits='currency',
           states={
             'invisible': (Eval('term_type', None) == None),
-            'readonly': True,
+            'editable': False,
             },), 'get_amount')
 
     untaxed_amount = fields.Function(Monetary(
@@ -794,10 +794,7 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
                 (Eval('invoice_type') != 'in')),
             })
     taxes_date = fields.Date(
-        "Taxes Date",
-        states={
-            'readonly': True,
-            },
+        "Taxes Date", readonly=True,
         help="The date at which the taxes are computed.\n"
         "Leave empty for the accounting date.")
 
@@ -886,6 +883,8 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
         default.setdefault('rent_adjustment', None)
         default.setdefault('graduated_step', None)
         default.setdefault('graduated_amount', None)
+        # nor is the cash flow, it is computed for the copy
+        default.setdefault('cash_flow', None)
         return super().copy(terms, default=default)
 
     @classmethod
@@ -1187,7 +1186,8 @@ class ContractTerm(sequence_ordered(), ModelSQL, ModelView, TaxableMixin):
                 if term.currency:
                     amount = term.currency.round(amount)
                 if amount != term.graduated_amount:
-                    super().write([term], {'graduated_amount': amount})
+                    with without_check_access():
+                        super().write([term], {'graduated_amount': amount})
 
     @classmethod
     def delete(cls, terms):

@@ -15,7 +15,7 @@ from trytond.model import (
 from trytond.model.exceptions import ValidationError
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Bool, Eval, If, PYSONDecoder, PYSONEncoder
-from trytond.transaction import Transaction
+from trytond.transaction import Transaction, without_check_access
 from trytond.wizard import (
     Button, StateAction, StateTransition, StateView, Wizard)
 
@@ -226,7 +226,7 @@ class Process(Workflow, ModelSQL, ModelView):
     resource = fields.Reference("Reference", selection='get_resources',
         required=True, readonly=True)
     contract = fields.Many2One('real_estate.contract', "Contract",
-        ondelete='CASCADE', states={'readonly': True})
+        readonly=True, ondelete='CASCADE')
     property = fields.Many2One('real_estate.base_object', "Property",
         readonly=True, ondelete='CASCADE')
     start_date = fields.Date("Start Date", required=True, readonly=True)
@@ -303,6 +303,7 @@ class Process(Workflow, ModelSQL, ModelView):
     # Start (spec 8.3)
 
     @classmethod
+    @without_check_access
     def start(cls, template, record, start_date=None):
         """Start the process 'template' for 'record' - not twice while a
         process of the template is running for it. Returns the process."""
@@ -790,6 +791,7 @@ class Task(metaclass=PoolMeta):
         pass
 
     @classmethod
+    @ModelView.button
     def done(cls, tasks):
         for task in tasks:
             step = task.template_step
@@ -825,11 +827,13 @@ class Task(metaclass=PoolMeta):
                         r for r in (task.result, note) if r)})
 
     @classmethod
+    @ModelView.button
     def cancel(cls, tasks):
         super().cancel(tasks)
         cls._update_processes(tasks)
 
     @classmethod
+    @ModelView.button
     def reopen(cls, tasks):
         super().reopen(tasks)
         cls._reopen_processes(tasks)
@@ -1076,6 +1080,7 @@ class Contract(metaclass=PoolMeta):
         pass
 
     @classmethod
+    @ModelView.button
     def running(cls, contracts):
         super().running(contracts)
         cls._start_type_process(contracts, 'start_process_template')

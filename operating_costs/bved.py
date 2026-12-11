@@ -529,7 +529,7 @@ class BvedProviderAssignment(ModelSQL, ModelView):
              "have a value on an individual rental object and would "
              "always sum to 0. Leave empty to omit this Kann-Feld.")
     l_total_area = fields.Function(
-        fields.Numeric("18. Total Area", digits=(16, 2)),
+        fields.Numeric("18. Total Area", digits=(15, 2)),
         'on_change_with_l_total_area')
 
     vacancy_risk_flag = fields.Boolean(
@@ -2704,37 +2704,37 @@ class BvedImportLine(ModelSQL, ModelView):
         "Warmwasser) from an accidental duplicate delivery of the same "
         "line.")
     total_costs_gross = fields.Numeric(
-        "Total Costs (gross)", digits=(16, 2), readonly=True)
+        "Total Costs (gross)", digits=(15, 2), readonly=True)
     total_costs_net = fields.Numeric(
-        "Total Costs (net)", digits=(16, 2), readonly=True)
+        "Total Costs (net)", digits=(15, 2), readonly=True)
     advance_payment_gross = fields.Numeric(
-        "Advance Payment (gross)", digits=(16, 2), readonly=True)
+        "Advance Payment (gross)", digits=(15, 2), readonly=True)
     advance_payment_net = fields.Numeric(
-        "Advance Payment (net)", digits=(16, 2), readonly=True)
+        "Advance Payment (net)", digits=(15, 2), readonly=True)
     balance_gross = fields.Numeric(
-        "Balance (gross)", digits=(16, 2), readonly=True,
+        "Balance (gross)", digits=(15, 2), readonly=True,
         help="Total costs minus advance payment.")
     balance_net = fields.Numeric(
-        "Balance (net)", digits=(16, 2), readonly=True)
+        "Balance (net)", digits=(15, 2), readonly=True)
     co2_allocated_gross = fields.Numeric(
-        "CO2 Cost Allocated (gross)", digits=(16, 2), readonly=True,
+        "CO2 Cost Allocated (gross)", digits=(15, 2), readonly=True,
         help="Included in total costs.")
     co2_allocated_net = fields.Numeric(
-        "CO2 Cost Allocated (net)", digits=(16, 2), readonly=True,
+        "CO2 Cost Allocated (net)", digits=(15, 2), readonly=True,
         help="Included in total costs.")
     co2_not_allocated_gross = fields.Numeric(
-        "CO2 Cost Not Allocated (gross)", digits=(16, 2), readonly=True,
+        "CO2 Cost Not Allocated (gross)", digits=(15, 2), readonly=True,
         help="NOT included in total costs.")
     co2_not_allocated_net = fields.Numeric(
-        "CO2 Cost Not Allocated (net)", digits=(16, 2), readonly=True,
+        "CO2 Cost Not Allocated (net)", digits=(15, 2), readonly=True,
         help="NOT included in total costs.")
 
     # E835-Satz (§35a EStG) - informational, see plan.
     labor_share_total = fields.Numeric(
-        "Labor Share Total", digits=(16, 2), readonly=True,
+        "Labor Share Total", digits=(15, 2), readonly=True,
         help="Labor cost share included in the total invoice amount.")
     user_share_amount = fields.Numeric(
-        "User Share Amount", digits=(16, 2), readonly=True,
+        "User Share Amount", digits=(15, 2), readonly=True,
         help="User's share of the labor cost portion.")
     user_share_percent = fields.Numeric(
         "User Share (%)", digits=(5, 2), readonly=True,
@@ -2754,11 +2754,11 @@ class BvedImportLine(ModelSQL, ModelView):
         help="BVED Tabelle 'K' codes 901/902/910/911/912 "
              "(Energiepreisbremse cost types).")
     p_total_gross = fields.Numeric(
-        "Total Amount (gross)", digits=(16, 2), readonly=True)
+        "Total Amount (gross)", digits=(15, 2), readonly=True)
     p_total_net = fields.Numeric(
-        "Total Amount (net)", digits=(16, 2), readonly=True)
+        "Total Amount (net)", digits=(15, 2), readonly=True)
     p_user_share_gross = fields.Numeric(
-        "User Share (gross)", digits=(16, 2), readonly=True)
+        "User Share (gross)", digits=(15, 2), readonly=True)
     p_user_share_percent = fields.Numeric(
         "User Share (%)", digits=(5, 2), readonly=True)
 

@@ -12,7 +12,7 @@ from trytond.i18n import gettext
 from trytond.cache import Cache
 from trytond.report import Report
 from trytond.pool import Pool
-from trytond.transaction import Transaction
+from trytond.transaction import Transaction, without_check_access
 from trytond.pyson import Bool, Eval, If, PYSONEncoder, TimeDelta, Equal
 from trytond.pool import PoolMeta
 from trytond.wizard import Button, StateTransition, StateView, Wizard
@@ -167,12 +167,10 @@ class BaseObject(Workflow, DeactivableMixin, re_sequence_ordered(), tree(separat
                                    'on_change_with_compute_name', 
                                    searcher='compute_name_search')    
     property = fields.Many2One('real_estate.base_object','Property',
-        states={'invisible': ( Eval('type') == 'property' or Eval('type', -1) == -1 ),
-                'readonly': True, },
-    )
+        states={'invisible': ( Eval('type') == 'property' or Eval('type', -1) == -1 )},
+        readonly=True)
     
-    object_number = fields.Char("No",
-        states={ 'readonly': True, })
+    object_number = fields.Char("No", readonly=True)
 
     parent = fields.Many2One(
         'real_estate.base_object', 'Parent', path='path', 
@@ -249,7 +247,8 @@ class BaseObject(Workflow, DeactivableMixin, re_sequence_ordered(), tree(separat
     collective_billing = fields.Boolean('Collective Billing',
         states={
             'invisible': Eval('type') != 'property',
-            'readonly': Eval('state') != 'draft',
+            # editable: the client sends the default for every new object
+            'editable': Eval('state') == 'draft',
             })
 
     billing_units = fields.One2Many('real_estate.billing_unit', 'property', 'Billing Units',
@@ -1062,7 +1061,8 @@ class BaseObject(Workflow, DeactivableMixin, re_sequence_ordered(), tree(separat
                             }))
                 changed.add(obj.id)
         if to_write:
-            with Transaction().set_context(_base_object_hierarchy=True):
+            with Transaction().set_context(_base_object_hierarchy=True), \
+                    without_check_access():
                 cls.write(*to_write)
         return changed
 
@@ -1332,6 +1332,7 @@ class BaseObjectOccupancy(ModelSQL, ModelView):
         return [('base_object.company',) + tuple(clause[1:])]
 
     @classmethod
+    @without_check_access
     def refresh(cls, base_objects):
         for base_object in base_objects:
             cls.delete(cls.search([('base_object', '=', base_object.id)]))
@@ -1746,6 +1747,7 @@ class MeterReading(ModelSQL, ModelView):
                     ('reading_date', '<', per_date),
                 ],
                 order=[('reading_date', 'ASC')])
+            readings = list(readings)
             if len(readings) < 2:
                 raise UserError(
                     f'Not enough readings for {base_object.rec_name}: '
@@ -1898,11 +1900,11 @@ class EstimateConsumptionResult(ModelView):
     per_date = fields.Date('Per Date', readonly=True)
     reason = fields.Char('Reason', readonly=True)
     reading1_date = fields.Date('Reading 1 Date', readonly=True)
-    reading1_value = fields.Numeric('Reading 1 Value', readonly=True, digits=(16, 4))
+    reading1_value = fields.Numeric('Reading 1 Value', readonly=True, digits=(13, 4))
     reading2_date = fields.Date('Reading 2 Date', readonly=True)
-    reading2_value = fields.Numeric('Reading 2 Value', readonly=True, digits=(16, 4))
-    consumption = fields.Numeric('Consumption', readonly=True, digits=(16, 4))
-    estimated_value = fields.Numeric('Estimated Value', required=True, digits=(16, 4))
+    reading2_value = fields.Numeric('Reading 2 Value', readonly=True, digits=(13, 4))
+    consumption = fields.Numeric('Consumption', readonly=True, digits=(13, 4))
+    estimated_value = fields.Numeric('Estimated Value', required=True, digits=(13, 4))
 
 
 #**************************************************************************

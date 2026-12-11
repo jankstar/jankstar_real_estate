@@ -38,7 +38,7 @@ tests; if it tests several areas, into ``test_module.py``.
 There is no CI pipeline in this repo; the tests are run manually.
 
 The module tests run on sqlite. The ``sitecustomize.py`` of the venv
-(``../.venv/lib/python3.13/site-packages/``) sets ``TRYTOND_CONFIG`` to
+(``../.venv82/lib/python3.13/site-packages/``) sets ``TRYTOND_CONFIG`` to
 ``../trytond.conf``, whose ``[database] uri`` (PostgreSQL) takes
 precedence over ``TRYTOND_DATABASE_URI``; ``TRYTOND_CONFIG=/dev/null``
 therefore belongs to every direct run. The tests create and drop their
@@ -53,7 +53,7 @@ password); for other credentials set ``POSTGRESQL_URI`` on the call, e.g.
 
 .. code-block:: bash
 
-   # Full test matrix (sqlite + postgresql, py39–py313)
+   # Full test matrix (sqlite + postgresql, py310–py313)
    tox
 
    # Single environment

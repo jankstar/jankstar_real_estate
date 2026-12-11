@@ -15,7 +15,7 @@ from trytond.modules.currency.fields import Monetary
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Bool, Eval, If
 from trytond.report import Report
-from trytond.transaction import Transaction
+from trytond.transaction import Transaction, without_check_access
 
 from ..contract.contract_report import ContractReport
 
@@ -136,7 +136,11 @@ class Handover(Workflow, ModelSQL, ModelView):
         'get_cost_total')
     signed_document = fields.Many2One('ir.attachment', "Signed Report",
         ondelete='SET NULL',
+        domain=[('resource', 'in', Eval('signed_resources', []))],
         help="Scan of the signed report - first add it as attachment.")
+    signed_resources = fields.Function(fields.MultiSelection([],
+            "Resources of the Signed Report"),
+        'on_change_with_signed_resources')
     state = fields.Selection([
             ('draft', "Draft"),
             ('done', "Done"),
@@ -199,6 +203,21 @@ class Handover(Workflow, ModelSQL, ModelView):
     @fields.depends('contract', '_parent_contract.currency')
     def on_change_with_currency(self, name=None):
         return self.contract.currency if self.contract else None
+
+    @fields.depends('id', 'contract', 'objects', '_parent_contract.id')
+    def on_change_with_signed_resources(self, name=None):
+        """Records whose attachments may be the signed report: the report,
+        its contract and its objects (the search of attachments needs the
+        resources, else it is refused for non administrators)"""
+        records = []
+        if self.id is not None and self.id >= 0:
+            records.append((self.__name__, self.id))
+        if self.contract:
+            records.append(('real_estate.contract', self.contract.id))
+        for obj in self.objects or []:
+            records.append(('real_estate.base_object', obj.id))
+        return [f'{name},{id_}' for name, id_ in records
+            if id_ is not None and id_ >= 0]
 
     def get_cost_total(self, name):
         return sum((l.cost_estimate or Decimal(0) for l in self.lines),
@@ -317,14 +336,17 @@ class Handover(Workflow, ModelSQL, ModelView):
             handover.save()
 
     @classmethod
-    def create(cls, vlist):
+    def preprocess_values(cls, mode, values):
         Contract = Pool().get('real_estate.contract')
-        vlist = [v.copy() for v in vlist]
-        for values in vlist:
-            if values.get('contract'):
-                contract = Contract(values['contract'])
-                values['property'] = (contract.property.id
-                    if contract.property else None)
+        values = super().preprocess_values(mode, values)
+        if values.get('contract'):
+            contract = Contract(values['contract'])
+            values['property'] = (contract.property.id
+                if contract.property else None)
+        return values
+
+    @classmethod
+    def create(cls, vlist):
         handovers = super().create(vlist)
         # Created without proposals (e.g. on the contract's tab): propose
         to_propose = [h for h in handovers
@@ -335,17 +357,14 @@ class Handover(Workflow, ModelSQL, ModelView):
         return handovers
 
     @classmethod
+    def copy(cls, handovers, default=None):
+        default = default.copy() if default is not None else {}
+        # attached to the original report
+        default.setdefault('signed_document', None)
+        return super().copy(handovers, default=default)
+
+    @classmethod
     def write(cls, *args):
-        Contract = Pool().get('real_estate.contract')
-        actions = iter(args)
-        args = []
-        for records, values in zip(actions, actions):
-            if values.get('contract'):
-                values = values.copy()
-                contract = Contract(values['contract'])
-                values['property'] = (contract.property.id
-                    if contract.property else None)
-            args.extend((records, values))
         super().write(*args)
         # the signed report is also shown on the contract
         actions = iter(args)
@@ -371,7 +390,10 @@ class Handover(Workflow, ModelSQL, ModelView):
                         ('name', '=', document.name),
                         ], limit=1):
                 continue
-            Attachment.copy([document], default={'resource': resource})
+            # a copy with access check resets 'file_id' (readonly), the
+            # attachment would be empty
+            with without_check_access():
+                Attachment.copy([document], default={'resource': resource})
 
     @classmethod
     def delete(cls, handovers):
@@ -496,6 +518,7 @@ class Handover(Workflow, ModelSQL, ModelView):
         User = pool.get('res.user')
         admin = ModelData.get_id('real_estate', 'group_real_estate_admin')
         if (Transaction().user and any(h.state == 'done' for h in handovers)
+                and not User.is_administrator()
                 and admin not in User.get_groups()):
             raise AccessError(gettext('real_estate.msg_handover_reopen'))
         cls.write(handovers, {'done_by': None, 'done_date': None})
@@ -625,7 +648,7 @@ class HandoverMeter(ModelSQL, ModelView):
         required=True, ondelete='RESTRICT',
         domain=[('type', '=', 'equipment'), ('e_type', '=', 'meters')])
     meter_id = fields.Char("Meter ID")
-    value = fields.Numeric("Value", digits=(16, 3))
+    value = fields.Numeric("Value", digits=(14, 3))
     reading = fields.Many2One('real_estate.meter_reading', "Meter Reading",
         readonly=True, ondelete='SET NULL')
 

@@ -11,6 +11,8 @@ venv/
 env/
 .venv/
 .venv
+.venv82/
+.venv82
 
 # Distribution / Packaging
 .Python

@@ -46,7 +46,7 @@ class Party(metaclass=PoolMeta):
     sequence = fields.Integer(
         lazy_gettext('ir.msg_sequence'),
         states={
-            'readonly': Bool(Eval('role_number')),
+            'editable': ~Bool(Eval('role_number')),
             })
 
     salutation = fields.Char('Salutation')

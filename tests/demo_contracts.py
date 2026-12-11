@@ -158,7 +158,7 @@ import re
 import sys
 from decimal import Decimal
 
-from proteus import Model, config
+from proteus import Model, Wizard, config
 
 # Exit code "data exist, nothing created" (demo_run.py shows the step as
 # skipped); 0 = done, 1 = error, 2 = wrong call (argparse)
@@ -834,13 +834,19 @@ def record_vacancy_year_end_readings(prop, target_date, admin_user):
 
 
 def terminate_contract(contract, termination_date, receipt_date, t_wfl, admin_user):
-    contract.state = 'terminated'
-    contract.terminated_by_type = 'tenant'
-    contract.receipt_of_termination_notice = receipt_date
-    contract.termination_date = termination_date
-    contract.termination_notice = ''
-    contract.termination_reason = TERMINATION_REASON
-    contract.save()
+    # Wizard "Vertrag kündigen" as in the client (the state is read-only)
+    wizard = Wizard('real_estate.terminate_contract.wizard', [contract])
+    wizard.form.contract = contract
+    wizard.form.terminated_by = 'tenant'
+    wizard.form.receipt_of_termination_notice = receipt_date
+    # '' = manual termination date
+    wizard.form.notice_period = ''
+    wizard.form.termination_date = termination_date
+    wizard.form.reason = TERMINATION_REASON
+    wizard.execute('terminate_contract')
+    contract.reload()
+    if contract.state != 'terminated':
+        raise RuntimeError(f'Vertrag id={contract.id} nicht gekündigt')
     print(f'  Vertrag id={contract.id} → terminated per {termination_date} '
           f'(Eingang Kündigung: {receipt_date})')
     record_meter_reading(contract, termination_date, t_wfl, admin_user)

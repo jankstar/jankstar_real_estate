@@ -305,7 +305,7 @@ class BillingUnit(Workflow, DeactivableMixin, sequence_ordered(), ModelSQL, Mode
         'on_change_with_co2_total_emission')
 
     co2_total_cost_gross = fields.Function(
-        fields.Numeric("Total CO2 Cost (gross)", digits=(16, 2),
+        fields.Numeric("Total CO2 Cost (gross)", digits=(15, 2),
             states={'invisible': _co2_residential_invisible},
             depends=['co2_relevant', 'non_residential_flag']),
         'on_change_with_co2_total_cost_gross')
@@ -317,7 +317,7 @@ class BillingUnit(Workflow, DeactivableMixin, sequence_ordered(), ModelSQL, Mode
         'on_change_with_co2_total_area')
 
     co2_emission_per_m2 = fields.Function(
-        fields.Numeric("CO2 Emission (kg per m² per year)", digits=(16, 2),
+        fields.Numeric("CO2 Emission (kg per m² per year)", digits=(15, 2),
             states={'invisible': _co2_residential_invisible},
             depends=['co2_relevant', 'non_residential_flag']),
         'on_change_with_co2_emission_per_m2')
@@ -2496,7 +2496,7 @@ class BillingUnitMoves(ModelSQL, ModelView):
     billing_run_id = fields.Char('Billing Run ID', readonly=True)
 
     amount = fields.Function(
-        fields.Numeric('Amount', digits=(16, 2)),
+        fields.Numeric('Amount', digits=(15, 2)),
         'get_invoice_line_field')
     currency = fields.Function(
         fields.Many2One('currency.currency', 'Currency'),

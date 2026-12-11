@@ -86,7 +86,7 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
              "type and term type both allow the procedure.")
     valid_from = fields.Date("Valid from", required=True,
         states={
-            'readonly': (Eval('state') != 'draft') | _graduated,
+            'editable': (Eval('state') == 'draft') & ~_graduated,
             },
         help="Date from which the adjustment applies - for a graduated "
              "rent the start of the base term.")
@@ -112,7 +112,7 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
             ], "Increase Mode", sort=False, states=_states_graduated,
         help="Only a calculation aid: every step stores exactly one amount "
              "(net, per rhythm period, rounded to the cent).")
-    increase_value = fields.Numeric("Increase Value", digits=(16, 4),
+    increase_value = fields.Numeric("Increase Value", digits=(13, 4),
         states=_states_graduated,
         help="Absolute Amount: amount per period. Amount per Area: amount "
              "per m² and period. Percentage: percent.")
@@ -126,10 +126,10 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
             },
         help="Base Amount: same increase for all steps. Previous Step: "
              "each step is calculated from the previous one (compound).")
-    generated_area = fields.Numeric("Generated Area", digits=(16, 4),
+    generated_area = fields.Numeric("Generated Area", digits=(13, 4),
         readonly=True,
         help="Area fixed when generating (part of the agreement).")
-    area = fields.Function(fields.Numeric("Area (m²)", digits=(16, 4),
+    area = fields.Function(fields.Numeric("Area (m²)", digits=(13, 4),
             states={'invisible': ~_graduated
                 | (Eval('increase_mode') != 'per_area')},
             help="Area of the base term's informative measurement as of "
@@ -147,14 +147,14 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
             currency='currency', digits='currency'),
         'on_change_with_increase_amount')
     increase_percent = fields.Function(fields.Numeric(
-            "Increase of 1st Step (%)", digits=(16, 2),
+            "Increase of 1st Step (%)", digits=(15, 2),
             help="Information only."),
         'on_change_with_increase_percent')
     final_amount = fields.Function(Monetary("Final Amount",
             currency='currency', digits='currency'),
         'on_change_with_final_amount')
     total_increase_percent = fields.Function(fields.Numeric(
-            "Total Increase (%)", digits=(16, 2),
+            "Total Increase (%)", digits=(15, 2),
             help="Information only."),
         'on_change_with_total_increase_percent')
     last_step_date = fields.Function(fields.Date("Start of Last Step"),
@@ -222,7 +222,7 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
             },
         help="Minimum change agreed in the contract before the rent is "
              "adjusted.")
-    threshold_value = fields.Numeric("Threshold Value", digits=(16, 2),
+    threshold_value = fields.Numeric("Threshold Value", digits=(15, 2),
         states={
             'invisible': ~_index | (Eval('threshold_type') == 'none'),
             'required': _index & (Eval('threshold_type') != 'none'),
@@ -1303,13 +1303,14 @@ class ContractRentAdjustment(Workflow, ModelSQL, ModelView):
         term = self.term
         if not term:
             return []
-        return Term.search([
-                ('contract', '=', term.contract.id),
-                ('term_type', '=', term.term_type.id),
-                ('reference_item', '=',
-                    term.reference_item.id if term.reference_item else None),
-                ('valid_from', '>=', term.valid_from),
-                ], order=[('valid_from', 'ASC'), ('id', 'ASC')])
+        return list(Term.search([
+                    ('contract', '=', term.contract.id),
+                    ('term_type', '=', term.term_type.id),
+                    ('reference_item', '=',
+                        term.reference_item.id if term.reference_item
+                        else None),
+                    ('valid_from', '>=', term.valid_from),
+                    ], order=[('valid_from', 'ASC'), ('id', 'ASC')]))
 
     @classmethod
     def get_index_info(cls, records, names):

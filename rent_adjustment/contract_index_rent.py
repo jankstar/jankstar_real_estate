@@ -15,7 +15,7 @@ from trytond.modules.currency.fields import Monetary
 from trytond.modules.product import price_digits
 from trytond.pool import Pool, PoolMeta
 from trytond.pyson import Eval, If
-from trytond.transaction import Transaction
+from trytond.transaction import Transaction, without_check_access
 
 from ..contract.contract_type import ADJUSTMENT_PROCEDURES, RUN_AGREEMENT_PROCEDURES
 
@@ -353,9 +353,9 @@ class ContractTermAdjustment(metaclass=PoolMeta):
         states=_states_index)
     index_base_year = fields.Integer("Base Year", states=_states_index)
     index_change_percent = fields.Numeric("Index Change (%)",
-        digits=(16, 2), states=_states_index)
+        digits=(15, 2), states=_states_index)
     applied_change_percent = fields.Numeric("Applied Change (%)",
-        digits=(16, 2), states=_states_index,
+        digits=(15, 2), states=_states_index,
         help="Change counted after the cap rule (else the index change).")
     cap_rule = fields.Many2One('real_estate.index_cap_rule', "Cap Rule",
         ondelete='RESTRICT', states=_states_index)
@@ -364,7 +364,7 @@ class ContractTermAdjustment(metaclass=PoolMeta):
             ('increase', "Increase"),
             ('decrease', "Decrease"),
             ], "Direction", states=_states_run)
-    planned_quantity = fields.Numeric("Quantity", digits=(16, 4),
+    planned_quantity = fields.Numeric("Quantity", digits=(13, 4),
         states=_states_run)
     planned_amount = Monetary("New Amount", currency='currency',
         digits='currency', states=_states_run,
@@ -547,7 +547,9 @@ class ContractTermAdjustment(metaclass=PoolMeta):
         for record in to_update:
             valid_from = record._effective_date()
             if valid_from != record.planned_valid_from:
-                super().write([record], {'planned_valid_from': valid_from})
+                with without_check_access():
+                    super().write(
+                        [record], {'planned_valid_from': valid_from})
 
     @classmethod
     def delete(cls, records):

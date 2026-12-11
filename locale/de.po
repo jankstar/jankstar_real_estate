@@ -6749,6 +6749,15 @@ msgstr ""
 "Vertrag gedruckt werden."
 
 #, python-format
+msgctxt "model:ir.message,text:msg_contract_no_copy"
+msgid ""
+"\"%(contract)s\": a contract cannot be duplicated. Create a new contract and "
+"take over the terms with \"Copy Terms\"."
+msgstr ""
+"„%(contract)s“: Ein Vertrag kann nicht dupliziert werden. Legen Sie einen "
+"neuen Vertrag an und übernehmen Sie die Konditionen mit „Konditionen "
+"übernehmen“."
+
 msgctxt "model:ir.message,text:msg_contract_unlimited_with_end_date"
 msgid ""
 "\"%(name)s\": an unlimited contract must not have an end date. Either clear "
@@ -14799,6 +14808,10 @@ msgstr "Wirtschaftseinheit"
 msgctxt "field:real_estate.contract.handover,signed_document:"
 msgid "Signed Report"
 msgstr "Unterschriebenes Protokoll"
+
+msgctxt "field:real_estate.contract.handover,signed_resources:"
+msgid "Resources of the Signed Report"
+msgstr "Bezüge des unterschriebenen Protokolls"
 
 msgctxt "field:real_estate.contract.handover,state:"
 msgid "State"

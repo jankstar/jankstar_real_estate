@@ -141,7 +141,8 @@ are given as day and month of the start year.
    type 1020, 20.00 EUR monthly from 01.07.) and the third one a rent
    reduction (term type 1010, -50.00 EUR monthly from 01.07.) - all
    three stay open-ended.
-   Three other contracts per property are terminated, two of them with a
+   Three other contracts per property are terminated via the wizard
+   *Terminate Contract*, two of them with a
    follow-up contract. The four parking spaces per
    property are split between existing apartment contracts (as an extra
    contract item) and new standalone parking contracts (contract type
@@ -316,7 +317,7 @@ are given as day and month of the start year.
    tenant/commercial-tenant party (debit 2740 Bank / credit the receivable
    account taken from that party's open lines) and one payment per creditor
    (debit the payable account / credit 2740 Bank) and reconciles the open
-   items. ``--year`` [``--month``] restricts it to the open items dated in
+   items with the standard wizard *Reconcile Lines*. ``--year`` [``--month``] restricts it to the open items dated in
    that year resp. month (payment date = latest date of those items)::
 
       python tests/demo_payment.py --database <db> [--config trytond.conf] [--year 2025 [--month 3]]
