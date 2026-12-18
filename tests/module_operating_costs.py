@@ -498,3 +498,20 @@ class OperatingCostsTests:
             ext, content, _, _ = Report.execute([reconciliation.id], {})
             self.assertEqual(ext, 'odt')
             self.assertTrue(content)
+
+    @with_transaction()
+    def test_external_billing_rule_messages(self):
+        "Allocation rule against external billing: translatable messages"
+        from types import SimpleNamespace as NS
+        BillingUnit = Pool().get('real_estate.billing_unit')
+
+        for external, rule, text in [
+                (True, 'allocation_by_measurement',
+                    '"SU 1": for a billing unit with external billing'),
+                (False, 'allocation_from_external_billing',
+                    '"SU 1": the allocation rule'),
+                ]:
+            billing_unit = NS(external_billing=external,
+                settlement_units=[NS(rec_name='SU 1', allocation_rule=rule)])
+            with self.assertRaisesRegex(ValidationError, text):
+                BillingUnit.check_external_billing_rule(billing_unit)

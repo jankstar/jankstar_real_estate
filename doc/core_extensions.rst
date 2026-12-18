@@ -221,7 +221,3 @@ Extensions to Core Modules
    Adds ``user_id`` to the evaluation context of record rules and the user
    to their cache key, for rules that depend on the current user (task
    rule "assigned to me").
-
-``ir.sequence``  (``sequence.py``)
-   Adds the sequence type ``string timestamp`` (formatted UTC timestamp
-   ``YYYY-MM-DD HH:MM:SS``).

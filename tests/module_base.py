@@ -5,6 +5,7 @@
 import datetime
 from decimal import Decimal
 
+from trytond.exceptions import UserError
 from trytond.model.exceptions import ValidationError
 from trytond.modules.real_estate.tests.common import _StubRecord
 from trytond.pool import Pool
@@ -311,3 +312,23 @@ class BaseTests:
                             'city': 'Berlin', 'country': country.id}])
             self.assertIn('14163', address.full_address)
             self.assertIn('Berlin', address.full_address)
+
+    @with_transaction()
+    def test_meter_estimate_messages(self):
+        "Estimate without usable readings: translatable messages"
+        from types import SimpleNamespace as NS
+        from unittest.mock import patch
+        Reading = Pool().get('real_estate.meter_reading')
+        meter = NS(id=1, rec_name='Meter 1')
+        date = datetime.date(2025, 6, 30)
+        reading = NS(reading_date=datetime.date(2025, 4, 30),
+            value=Decimal(10))
+
+        for readings, text in [
+                ([reading], 'Not enough meter readings for "Meter 1"'),
+                ([reading, reading], 'for "Meter 1" have the same date'),
+                ]:
+            with patch.object(Reading, 'search',
+                    side_effect=[[reading], [], readings]):
+                with self.assertRaisesRegex(UserError, text):
+                    Reading.simulate_estimate(meter, date)

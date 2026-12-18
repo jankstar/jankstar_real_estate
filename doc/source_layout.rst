@@ -55,7 +55,6 @@ Where a file belongs:
    │   ├── re_accounting.xml
    │   ├── res.py                   # extension to res.user
    │   ├── res.xml
-   │   ├── sequence.py              # extension to ir.sequence ("string timestamp" type)
    │   └── statement.py             # statement rules: group 'contract' (contract number
    │                                #   in the remittance information, rules ZV1-ZV5)
    ├── base/                        # master data

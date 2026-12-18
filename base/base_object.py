@@ -1749,15 +1749,17 @@ class MeterReading(ModelSQL, ModelView):
                 order=[('reading_date', 'ASC')])
             readings = list(readings)
             if len(readings) < 2:
-                raise UserError(
-                    f'Not enough readings for {base_object.rec_name}: '
-                    f'need at least 2 within one year before {per_date}.')
+                raise UserError(gettext(
+                        'real_estate.msg_meter_estimate_not_enough_readings',
+                        object=base_object.rec_name,
+                        date=Report.format_date(per_date)))
             r1, r2 = readings[-2], readings[-1]
             days_between = (r2.reading_date - r1.reading_date).days
             if days_between == 0:
-                raise UserError(
-                    f'Readings {r1.reading_date} and {r2.reading_date} '
-                    f'have the same date — cannot extrapolate.')
+                raise UserError(gettext(
+                        'real_estate.msg_meter_estimate_same_date',
+                        object=base_object.rec_name,
+                        date=Report.format_date(r2.reading_date)))
             days_to_estimate = (per_date - r2.reading_date).days
             rate = (float(r2.value) - float(r1.value)) / days_between
             raw = float(r2.value) + rate * days_to_estimate

@@ -27140,3 +27140,21 @@ msgstr "Betriebskostenabstimmung (de)"
 msgctxt "model:ir.message,text:msg_statement_line_other_payer"
 msgid "Paid by \"%(payer)s\" for the contractual partner \"%(partner)s\""
 msgstr "Gezahlt von „%(payer)s“ für den Vertragspartner „%(partner)s“"
+
+#, python-format
+msgctxt "model:ir.message,text:msg_meter_estimate_not_enough_readings"
+msgid ""
+"Not enough meter readings for \"%(object)s\": at least 2 readings within one "
+"year before %(date)s are needed for the estimate."
+msgstr ""
+"Zu wenige Zählerablesungen für „%(object)s“: für die Schätzung sind "
+"mindestens 2 Ablesungen innerhalb eines Jahres vor dem %(date)s nötig."
+
+#, python-format
+msgctxt "model:ir.message,text:msg_meter_estimate_same_date"
+msgid ""
+"The last two meter readings for \"%(object)s\" have the same date (%(date)s), "
+"no estimate is possible."
+msgstr ""
+"Die letzten beiden Zählerablesungen für „%(object)s“ haben dasselbe Datum "
+"(%(date)s), eine Schätzung ist nicht möglich."

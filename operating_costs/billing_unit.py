@@ -2216,16 +2216,16 @@ class BillingUnit(Workflow, DeactivableMixin, sequence_ordered(), ModelSQL, Mode
                 if su.allocation_rule not in (
                         'allocation_from_external_billing',
                         'allocation_via_cost_collector'):
-                    raise InvalidExternalBillingRule(
-                        f"Settlement unit '{su.rec_name}': allocation rule must be "
-                        f"'Allocation from external billing' or 'Allocation via "
-                        f"cost collector' when external billing is set on the "
-                        f"billing unit.")
+                    raise InvalidExternalBillingRule(gettext(
+                            'real_estate.msg_settlement_unit_allocation_'
+                            'rule_required_external',
+                            name=su.rec_name))
             else:
                 if su.allocation_rule == 'allocation_from_external_billing':
-                    raise InvalidExternalBillingRule(
-                        f"Settlement unit '{su.rec_name}': allocation rule "
-                        f"'Allocation from external billing' is only allowed when external billing is set on the billing unit.")
+                    raise InvalidExternalBillingRule(gettext(
+                            'real_estate.msg_settlement_unit_allocation_'
+                            'rule_not_allowed_external',
+                            name=su.rec_name))
 
     def bved_covered_object_ids(self):
         """type='object' base objects covered by at least one non-
