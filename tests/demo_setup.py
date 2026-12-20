@@ -17,6 +17,11 @@ Voraussetzungen (von Hand):
     ID 1, z. B. ImmoBau GmbH), Kontenrahmen aus der Vorlage
     "Kontenrahmen der Wohnungswirtschaft (WoWi)" (real_estate.wowi_root)
     für die Gesellschaft angelegt.
+    Nur für E9 (Austausch mit einer Banking-Software, freiwillig): Modul
+    account_banking_folder in der Datenbank aktiviert; in der trytond.conf,
+    Abschnitt [account_banking_folder], roots (genau eine absolute Wurzel,
+    der Ordner besteht) und exchange = True. Das Skript ändert die
+    trytond.conf nicht.
 
 Prüfungen zu Beginn (Abbruch mit Exit-Code 1):
     P1  Gesellschaft ID 1 mit Partei ID 1.
@@ -99,6 +104,21 @@ Ablauf:
         außer Regel 10 mit dem Schlüssel einer früheren Fassung (PmtInfId),
         die korrigiert wird; eine vorhandene Regel "Einzelzahlung" (frühere
         Fassung) nur als Hinweis.
+    E9  Austauschverzeichnis für account_banking_folder (Block Q14); ist das
+        Modul nicht aktiviert, eine Zeile "übersprungen". Ordner unter der
+        Wurzel demo/<Datenbank>/ IN_CAMT, IN_ARCHIVE, ERROR, OUT_PAIN, TMP
+        und BANK (nur für die simulierte Banking-Software), danach das
+        Austauschverzeichnis "Demo Banking-Software" der Gesellschaft für das
+        Girokonto: camt.053 mit Auszugsregeln, Mindestalter 0, Export der
+        Zahlungen, die Banking-Software löscht abgeholte Dateien, Archivieren
+        nach 0 Tagen, kein automatischer Import oder Export; zum Schluss
+        "Ordner prüfen" (banking.folder.check). Nichts angelegt, nur ein
+        Hinweis: roots/exchange fehlen oder sind ungültig, der Benutzer admin
+        gehört nicht der Gesellschaft an, die Gesellschaft hat schon ein
+        anderes aktives Austauschverzeichnis oder "Demo Banking-Software" ist
+        archiviert. Ist es vorhanden, werden nur fehlende Ordner ergänzt;
+        abweichende Werte bleiben (Hinweis). Die Cron-Aufträge von
+        account_banking_folder bleiben inaktiv.
     Der Benutzer admin wird nicht geändert.
 
     Datensätze aus den Daten-XML werden über ihre XML-ID gesucht
@@ -117,7 +137,8 @@ Verwendung:
 Ausgabe:
     je Einstellung eine Zeile "angelegt", "gesetzt", "vorhanden" oder
     "Hinweis" (vorhandener Wert weicht ab oder Feld fehlt, bleibt
-    unverändert).
+    unverändert); E9 ohne account_banking_folder "übersprungen". Aus der
+    trytond.conf erscheint nur die Wurzel der Austauschverzeichnisse.
 
 Exit-Codes:
     0 = etwas angelegt oder gesetzt, 1 = Prüfung P1/P2 nicht erfüllt oder
@@ -128,10 +149,11 @@ Exit-Codes:
 
 import argparse
 import datetime
+import os
 import sys
 from decimal import Decimal
 
-from proteus import Model, config
+from proteus import Model, Wizard, config
 
 # Exit code "everything exists, nothing created or set" (demo_run.py shows
 # the step as skipped); 0 = done, 1 = error, 2 = wrong call (argparse)
@@ -349,6 +371,34 @@ STATEMENT_RULES = [
     (50, 'Belastung Partei über IBAN', 'camt_creditor_iban',
         r'(?P<bank_account>.+)', None, '-0.01'),
     ]
+
+# E9: exchange folder of the module account_banking_folder (block Q14);
+# the folders lie below <root>/demo/<database>/
+EXCHANGE_MODULE = 'account_banking_folder'
+EXCHANGE_NAME = 'Demo Banking-Software'
+EXCHANGE_IBAN = 'DE46100500001234567890'
+# (field of banking.folder, folder)
+EXCHANGE_PATHS = [
+    ('camt_path', 'IN_CAMT'),
+    ('camt_archive_path', 'IN_ARCHIVE'),
+    ('camt_error_path', 'ERROR'),
+    ('pain_path', 'OUT_PAIN'),
+    ('pain_staging_path', 'TMP'),
+    ]
+# folder of the simulated banking software, unknown to Tryton
+EXCHANGE_BANK_FOLDER = 'BANK'
+EXCHANGE_VALUES = {
+    'camt_import': True,
+    'camt_053': True,
+    'camt_min_age': 0,
+    'camt_apply_rules': True,
+    'camt_auto_import': False,
+    'camt_archive_days': 0,
+    'pain_export': True,
+    'pain_auto_export': False,
+    'pain_software_deletes': True,
+    'pain_archive_days': 0,
+    }
 
 START_YEAR = datetime.date.today().year - 1
 
@@ -1158,6 +1208,149 @@ def setup_payment(company):
 
 
 # ---------------------------------------------------------------------------
+# E9
+# ---------------------------------------------------------------------------
+
+def exchange_root():
+    """Root of the exchange folders from the server configuration of this
+    process or None (hint). Only the root itself is shown, no other value
+    of the configuration."""
+    from trytond.exceptions import UserError
+    from trytond.modules.account_banking_folder.core import \
+        config as server_config
+
+    section = f'trytond.conf [{EXCHANGE_MODULE}]'
+    try:
+        root = server_config.root()
+    except UserError:
+        state = ('nicht gültig (genau eine absolute Wurzel)'
+            if server_config.roots() else 'nicht gesetzt')
+        report('Hinweis', f'{section} roots: {state}, nichts angelegt')
+        return None
+    try:
+        enabled = server_config.exchange_enabled()
+    except UserError:
+        report('Hinweis', f'{section} exchange: kein gültiger Wert, nichts '
+            'angelegt')
+        return None
+    if not enabled:
+        report('Hinweis', f'{section} exchange: nicht gesetzt oder '
+            'ausgeschaltet, nichts angelegt')
+        return None
+    if not os.path.isdir(root):
+        report('Hinweis', f'{section} roots: Ordner {root} nicht vorhanden, '
+            'nichts angelegt')
+        return None
+    print(f'  {"":<10} Wurzel {root}, Dateiaustausch eingeschaltet')
+    return root
+
+
+def ensure_folders(root, folders):
+    "Create the missing folders (paths relative to the root)"
+    from trytond.modules.account_banking_folder.core import paths
+
+    # resolve() makes sure that all folders lie below the root
+    targets = [(f, paths.resolve(root, f)) for f in folders]
+    for folder, target in targets:
+        if os.path.isdir(target):
+            report('vorhanden', f'Ordner {folder}')
+        else:
+            os.makedirs(target)
+            report('angelegt', f'Ordner {folder}')
+
+
+def setup_exchange(company, database):
+    print('E9 Austauschverzeichnis (account_banking_folder)')
+    Module = Model.get('ir.module')
+    if not Module.find([
+                ('name', '=', EXCHANGE_MODULE),
+                ('state', '=', 'activated'),
+                ]):
+        print(f'  übersprungen Modul {EXCHANGE_MODULE} nicht aktiviert')
+        return
+    root = exchange_root()
+    if root is None:
+        return
+    # F-CONF-07: only a user of the company may create the exchange folder
+    user = Model.get('res.user')(config.get_config().user)
+    if company.id not in [c.id for c in user.companies]:
+        report('Hinweis', f'Benutzer {user.login} gehört nicht der '
+            f'Gesellschaft {company.rec_name} an, nichts angelegt')
+        return
+
+    Directory = Model.get('banking.folder')
+    Number = Model.get('bank.account.number')
+    text = f'Austauschverzeichnis {EXCHANGE_NAME}'
+    directories = Directory.find([
+            ('companies', '=', company.id),
+            ('active', 'in', [True, False]),
+            ])
+    own = [d for d in directories if d.name == EXCHANGE_NAME]
+    own.sort(key=lambda d: not d.active)
+    if not own or not own[0].active:
+        others = [d.name for d in directories if d.active]
+        if others:
+            report('Hinweis', 'Die Gesellschaft hat schon ein aktives '
+                f'Austauschverzeichnis: {", ".join(others)}; '
+                f'{EXCHANGE_NAME} nicht angelegt')
+            return
+        if own:
+            report('Hinweis', f'{text} ist archiviert, nichts angelegt '
+                '(im Client reaktivieren)')
+            return
+
+    number, = Number.find([
+            ('type', '=', 'iban'),
+            ('number_compact', '=', EXCHANGE_IBAN),
+            ])
+    base = f'demo/{database}'
+    exchange_paths = {f: f'{base}/{n}' for f, n in EXCHANGE_PATHS}
+    values = dict(EXCHANGE_VALUES, **exchange_paths)
+    if own:
+        directory = own[0]
+        report('vorhanden', text)
+        for field, value in values.items():
+            current = getattr(directory, field)
+            if current != value:
+                report('Hinweis', f'{text}: {field} = {_text(current)} '
+                    f'(Vorgabe {_text(value)}, unverändert)')
+        accounts = [a.id for a in directory.bank_accounts]
+        if accounts != [number.account.id]:
+            report('Hinweis', f'{text}: Bankkonten '
+                + (', '.join(a.rec_name for a in directory.bank_accounts)
+                    or '-')
+                + f' (Vorgabe {number.account.rec_name}, unverändert)')
+        # no folder for a path changed by hand
+        folders = [p for f, p in exchange_paths.items()
+            if getattr(directory, f) == p]
+        ensure_folders(root, folders + [f'{base}/{EXCHANGE_BANK_FOLDER}'])
+    else:
+        ensure_folders(root, [*exchange_paths.values(),
+                f'{base}/{EXCHANGE_BANK_FOLDER}'])
+        # the company comes from the default (company of the context)
+        directory = Directory(name=EXCHANGE_NAME)
+        for field, value in values.items():
+            setattr(directory, field, value)
+        directory.bank_accounts.append(
+            Model.get('bank.account')(number.account.id))
+        directory.save()
+        report('angelegt', f'{text} (Girokonto, IBAN {EXCHANGE_IBAN})')
+
+    check = Wizard('banking.folder.check', [Directory(directory.id)])
+    # first paragraph = the exchange folder; the second one (XSD files)
+    # shows another value of the server configuration
+    result = check.form.result.split('\n\n')[0]
+    run, = check.form.runs
+    if run.state != 'done' or run.count_done != run.count_total:
+        report('Hinweis', f'{text}: Ordner prüfen mit Befund')
+    else:
+        print(f'  {"":<10} Ordner prüfen: ohne Befund')
+    for line in result.splitlines():
+        print(f'  {"":<10}   {line}')
+    check.execute('end')
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -1195,6 +1388,7 @@ def main():
         setup_fiscalyears(company, sequences)
         setup_bank(company)
         setup_payment(company)
+        setup_exchange(company, args.database)
     except SystemExit:
         raise
     except Exception as exc:
