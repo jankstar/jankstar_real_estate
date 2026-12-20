@@ -3,7 +3,8 @@
 # copyright notices and license terms.
 """
 Simulierte Bank: Kontoauszug camt.053 eines Monats für das Girokonto
-schreiben und einspielen (Block Q10 S5).
+schreiben und einspielen (Block Q10 S5); mit --exchange simulierte
+Banking-Software für account_banking_folder (Block Q14 S3).
 
 Zweck:
     Die Bank liest die pain-Dateien des Monats (tests/demo_sepa.py) wie
@@ -15,6 +16,10 @@ Zweck:
 Voraussetzungen:
     demo_setup.py (E7/E8), demo_bank.py, demo_sepa.py für den Monat;
     für --kind in die gebuchten Mietrechnungen (demo_contract_moves.py).
+    Mit --exchange zusätzlich: Modul account_banking_folder aktiviert,
+    Austauschverzeichnis "Demo Banking-Software" (demo_setup.py E9), in der
+    trytond.conf roots und exchange gesetzt, die pain-Dateien des Monats
+    mit account_banking_folder exportiert (Zustand "Exportiert").
 
 Ablauf:
     --kind in   Auszug der Eingänge <JJJJ>-<MM>-E:
@@ -29,12 +34,21 @@ Ablauf:
     --kind out  Auszug der Ausgänge <JJJJ>-<MM>-A: je pain.001-Zahlungsblock
                 eine Belastung (Sammelbuchung, MsgId und PmtInfId, Summe,
                 Buchungsdatum = Ausführungsdatum).
+    Auswahl der pain-Dateien (Block Q14, F9): nur die Dateien der
+    Zahlungsgruppen des Monats, deren Zahlungen noch in Bearbeitung sind
+    (Datum der Zahlung im Monat, Richtung wie --kind); erkannt über die
+    MsgId = SEPA-ID der Zahlungsgruppe. Andere Dateien im Ordner, z. B.
+    aus einem früheren Lauf, werden übergangen und als Hinweis ausgegeben.
     Die pain-Dateien werden in beiden Generationen gelesen (pain.001.001.03
     / .09, pain.008.001.02 / .08): Datum direkt in ReqdExctnDt /
     ReqdColltnDt oder im Unterelement Dt bzw. DtTm; fehlt es, Abbruch mit
     Datei und PmtInfId.
     Anfangssaldo = Endsaldo des letzten Auszugs des Journals (sonst 0),
-    Endsaldo = Anfangssaldo + Summe der Buchungen. Datei:
+    Endsaldo = Anfangssaldo + Summe der Buchungen. Merkmale des Auszugs
+    für die Duplikatprüfung von account_banking_folder (F11): Auszugs-ID
+    und Name <JJJJ>-<MM>-E/A, elektronische Auszugsnummer ElctrncSeqNb je
+    Jahr fortlaufend (E = 2 x Monat - 1, A = 2 x Monat), Zeitraum FrToDt
+    vom Monatsanfang 00:00:00 bis zum Monatsende 23:59:59. Datei:
     <out>/<JJJJ-MM>/camt.053_<JJJJ-MM>_<in|out>.xml.
 
     Einspielen (Vorgabe, abschaltbar mit --no-import): Assistent
@@ -47,8 +61,35 @@ Ablauf:
     Wiederholbar: Gibt es den Auszug mit dieser Nummer im Journal schon,
     wird nichts geschrieben und nichts eingespielt (Exit-Code 3).
 
+    --exchange (Modus folder von demo_run.py): Die Bank arbeitet mit den
+    Ordnern des Austauschverzeichnisses "Demo Banking-Software" der
+    Gesellschaft unter der Wurzel aus der trytond.conf (ausgegeben wird nur
+    die Wurzel); fehlt eines davon, Fehler (Exit-Code 1).
+    - Auswahl: die Einträge der Zahlungsdateien (banking.payment.file) des
+      Verzeichnisses im Zustand "Exportiert", deren Zahlungsgruppe wie oben
+      zum Monat gehört; gelesen wird deren Datei in OUT_PAIN. Andere
+      Einträge und Dateien bleiben liegen (Hinweis).
+    - Abholung: die gelesenen Dateien werden nach demo/<Datenbank>/BANK
+      verschoben (account_banking_folder erkennt daran die Abholung). Liegt
+      die Datei eines ausgewählten Eintrags schon in BANK (abgebrochener
+      Lauf), wird sie von dort gelesen.
+    - Der camt.053 wird in IN_CAMT zuerst als .<Name>.tmp geschrieben (das
+      Abrufen übergeht Namen mit Punkt am Anfang) und dann umbenannt; Name
+      camt.053_<JJJJ-MM>_<in|out>.xml.
+    - Kein Einspielen: Abrufen, Importieren und Buchen übernimmt Tryton
+      (account_banking_folder). --exchange schließt den Import aus;
+      --no-import ist damit ohne Wirkung, --out ist mit --exchange nicht
+      zulässig (Exit-Code 2).
+    - Wiederholbar: Auszug mit dieser Nummer im Journal, Datei mit diesem
+      Namen in IN_CAMT oder IN_ARCHIVE oder ein nicht verworfener Eintrag
+      (banking.statement.file) mit diesem Namen: nichts geschrieben und
+      nichts verschoben (Exit-Code 3).
+    - Liegen in IN_CAMT noch andere, nicht abgerufene Auszüge, Hinweis:
+      der Anfangssaldo stammt vom letzten Auszug im Journal.
+
 Verwendung:
     python tests/demo_camt.py --database <Datenbankname> [--config <trytond.conf>] --kind in|out --month <1-12> [--year <Jahr>] [--no-import] [--out <Ordner>]
+    python tests/demo_camt.py --database <Datenbankname> [--config <trytond.conf>] --kind in|out --month <1-12> [--year <Jahr>] --exchange
 
 Exit-Codes:
     0 = ausgeführt (auch ohne Buchungen), 1 = Fehler, 2 = falscher Aufruf,
@@ -77,6 +118,15 @@ CAMT_NS = 'urn:iso:std:iso:20022:tech:xsd:camt.053.001.02'
 DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sepa')
 PAIN = {'in': 'pain.008', 'out': 'pain.001'}
 SUFFIX = {'in': 'E', 'out': 'A'}
+# kind of the payments and payment groups of the statement
+PAYMENT_KIND = {'in': 'receivable', 'out': 'payable'}
+
+# --exchange (block Q14): exchange folder of demo_setup.py E9, prefix of the
+# file names written by account_banking_folder, folder of the simulated
+# banking software below the root
+EXCHANGE_NAME = 'Demo Banking-Software'
+EXCHANGE_PREFIX = {'in': 'CDD_', 'out': 'CCT_'}
+EXCHANGE_BANK_FOLDER = 'demo/{database}/BANK'
 
 # fictitious account numbers of the tenants paying by transfer (not stored
 # in Tryton); the bank code of the payer
@@ -159,6 +209,38 @@ def parse_pain(data, source='pain'):
     return blocks
 
 
+def pain_message_id(data):
+    "MsgId of the group header of a pain message"
+    return _text(ET.fromstring(data)[0], 'GrpHdr/MsgId')
+
+
+def select_pain_files(files, message_ids):
+    """Split files [(name, data)] into those whose MsgId is one of
+    message_ids and the others. Returns (selected, skipped); skipped is a
+    list of (name, MsgId)."""
+    selected, skipped = [], []
+    for name, data in files:
+        message_id = pain_message_id(data)
+        if message_id in message_ids:
+            selected.append((name, data))
+        else:
+            skipped.append((name, message_id))
+    return selected, skipped
+
+
+def statement_sequence(kind, month):
+    """Electronic sequence number of the statement, per year: incoming
+    statement 2 x month - 1, outgoing 2 x month (F11)"""
+    return 2 * month - (1 if kind == 'in' else 0)
+
+
+def statement_period(year, month):
+    "From and to date time of the statement: the whole month"
+    last = calendar.monthrange(year, month)[1]
+    return (datetime.datetime(year, month, 1, 0, 0, 0),
+        datetime.datetime(year, month, last, 23, 59, 59))
+
+
 def _sub(parent, tag, text=None, **attrib):
     element = ET.SubElement(parent, tag, attrib)
     if text is not None:
@@ -179,10 +261,12 @@ def _balance(statement, code, value, date, currency):
 
 
 def build_camt053(statement_id, created, iban, bic, currency, opening,
-        entries):
+        entries, sequence=None, period=None):
     """camt.053.001.02 of one statement. entries: list of dicts with amount
     (positive = credit), date, reference and optional msg_id, pmt_inf_id,
-    count (batch), name, iban (counterpart), remittance. Returns bytes."""
+    count (batch), name, iban (counterpart), remittance. sequence: the
+    electronic sequence number (ElctrncSeqNb), period: (from, to) date
+    times (FrToDt). Returns bytes."""
     ET.register_namespace('', CAMT_NS)
     document = ET.Element('Document', xmlns=CAMT_NS)
     message = _sub(document, 'BkToCstmrStmt')
@@ -191,7 +275,13 @@ def build_camt053(statement_id, created, iban, bic, currency, opening,
     _sub(header, 'CreDtTm', created.isoformat(timespec='seconds'))
     statement = _sub(message, 'Stmt')
     _sub(statement, 'Id', statement_id)
+    if sequence is not None:
+        _sub(statement, 'ElctrncSeqNb', sequence)
     _sub(statement, 'CreDtTm', created.isoformat(timespec='seconds'))
+    if period is not None:
+        dates = _sub(statement, 'FrToDt')
+        _sub(dates, 'FrDtTm', period[0].isoformat(timespec='seconds'))
+        _sub(dates, 'ToDtTm', period[1].isoformat(timespec='seconds'))
     account = _sub(statement, 'Acct')
     _sub(_sub(account, 'Id'), 'IBAN', iban)
     _sub(account, 'Ccy', currency)
@@ -243,26 +333,56 @@ def build_camt053(statement_id, created, iban, bic, currency, opening,
 # entries of the month
 # ---------------------------------------------------------------------------
 
-def pain_entries(folder, kind):
-    "Batch entries of the pain files of the month"
-    entries = []
-    sign = 1 if kind == 'in' else -1
+def month_groups(company, kind, year, month):
+    """Payment groups of the month whose payments are still processing
+    (date of the payment in the month): {SEPA id (MsgId): group}"""
+    Payment = Model.get('account.payment')
+    first = datetime.date(year, month, 1)
+    until = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    payments = Payment.find([
+            ('company', '=', company.id),
+            ('kind', '=', PAYMENT_KIND[kind]),
+            ('state', '=', 'processing'),
+            ('date', '>=', first),
+            ('date', '<=', until),
+            ('group', '!=', None),
+            ])
+    return {p.group.sepa_id: p.group for p in payments if p.group.sepa_id}
+
+
+def folder_pain_files(folder, kind, groups):
+    """pain files [(name, data)] of the month folder (mode sepa) that
+    belong to the payment groups of the month; the others are reported"""
+    files = []
     for path in sorted(glob.glob(os.path.join(folder, f'{PAIN[kind]}_*.xml'))):
         with open(path, 'rb') as file:
-            for block in parse_pain(file.read(), path):
-                entries.append({
-                        'amount': sign * block['amount'],
-                        'date': block['date'],
-                        'msg_id': block['msg_id'],
-                        'pmt_inf_id': block['pmt_inf_id'],
-                        'count': block['count'],
-                        'info': ('SEPA-Lastschrift Sammelbuchung'
-                            if kind == 'in'
-                            else 'SEPA-Überweisung Sammelbuchung'),
-                        })
-                print(f'  {os.path.basename(path)}: {block["count"]} '
-                    f'Zahlungen, {block["amount"]:.2f} EUR, '
-                    f'{block["date"]:%d.%m.%Y}')
+            files.append((os.path.basename(path), file.read()))
+    selected, skipped = select_pain_files(files, set(groups))
+    for name, message_id in skipped:
+        print(f'  Hinweis    {name} übergangen: MsgId {message_id} gehört zu '
+            'keiner Zahlungsgruppe des Monats mit Zahlungen in Bearbeitung')
+    return selected
+
+
+def pain_entries(files, kind):
+    "Batch entries of the pain files [(name, data)]"
+    entries = []
+    sign = 1 if kind == 'in' else -1
+    for name, data in files:
+        for block in parse_pain(data, name):
+            entries.append({
+                    'amount': sign * block['amount'],
+                    'date': block['date'],
+                    'msg_id': block['msg_id'],
+                    'pmt_inf_id': block['pmt_inf_id'],
+                    'count': block['count'],
+                    'info': ('SEPA-Lastschrift Sammelbuchung'
+                        if kind == 'in'
+                        else 'SEPA-Überweisung Sammelbuchung'),
+                    })
+            print(f'  {name}: {block["count"]} '
+                f'Zahlungen, {block["amount"]:.2f} EUR, '
+                f'{block["date"]:%d.%m.%Y}')
     return entries
 
 
@@ -386,7 +506,151 @@ def post_clearing_moves(statement):
             'Zahlungen')
 
 
-def run(company, kind, year, month, out, do_import):
+def fail(message):
+    print(f'ERROR: {message}', file=sys.stderr)
+    sys.exit(1)
+
+
+def exists(statement_id):
+    print(f'  Auszug {statement_id} ist vorhanden - nichts geschrieben '
+        f'(Exit-Code {EXIT_EXISTS}).')
+    sys.exit(EXIT_EXISTS)
+
+
+# ---------------------------------------------------------------------------
+# --exchange: simulated banking software (block Q14)
+# ---------------------------------------------------------------------------
+
+def exchange_folders(company, database):
+    """Exchange folder "Demo Banking-Software" of the company and its
+    folders as absolute paths; error when something is missing (F12, F13).
+    Of the server configuration only the root is shown."""
+    try:
+        Directory = Model.get('banking.folder')
+    except KeyError:
+        fail('Modul account_banking_folder nicht aktiviert (--exchange).')
+    from trytond.exceptions import UserError
+    from trytond.modules.account_banking_folder.core import \
+        config as server_config
+    from trytond.modules.account_banking_folder.core import paths
+
+    try:
+        root = server_config.check_access()
+    except UserError:
+        fail('trytond.conf [account_banking_folder]: roots oder exchange '
+            'nicht gesetzt oder ungültig (demo_setup.py E9).')
+    directories = Directory.find([
+            ('name', '=', EXCHANGE_NAME),
+            ('companies', '=', company.id),
+            ])
+    if not directories:
+        fail(f'Austauschverzeichnis "{EXCHANGE_NAME}" der Gesellschaft fehlt '
+            'oder ist archiviert (demo_setup.py E9).')
+    directory = directories[0]
+    folders = {'directory': directory, 'root': root}
+    for key, path in [
+            ('pain', directory.pain_path),
+            ('camt', directory.camt_path),
+            ('archive', directory.camt_archive_path),
+            ('bank', EXCHANGE_BANK_FOLDER.format(database=database)),
+            ]:
+        target = paths.resolve(root, path) if path else None
+        if not target or not os.path.isdir(target):
+            fail(f'Ordner {path or "-"} des Austauschverzeichnisses '
+                f'"{EXCHANGE_NAME}" fehlt unter der Wurzel {root} '
+                '(demo_setup.py E9).')
+        folders[key] = target
+    print(f'  Austauschverzeichnis {EXCHANGE_NAME}, Wurzel {root}')
+    return folders
+
+
+def exchange_exists(folders, name):
+    "The statement file was written already (IN_CAMT, IN_ARCHIVE, entries)"
+    StatementFile = Model.get('banking.statement.file')
+    for key in ['camt', 'archive']:
+        if os.path.exists(os.path.join(folders[key], name)):
+            print(f'  Datei {name} liegt schon in '
+                f'{os.path.basename(folders[key])}')
+            return True
+    entries = StatementFile.find([
+            ('directory', '=', folders['directory'].id),
+            ('filename', '=', name),
+            ('state', '!=', 'discarded'),
+            ])
+    if entries:
+        print(f'  Auszugsdatei {name} schon abgerufen (Zustand '
+            f'{entries[0].state})')
+        return True
+    return False
+
+
+def exchange_pain_files(folders, kind, groups):
+    """pain files [(name, data, path)] of the exported entries of the
+    payment groups of the month; other entries and files are reported"""
+    PainFile = Model.get('banking.payment.file')
+    entries = PainFile.find([
+            ('directory', '=', folders['directory'].id),
+            ('state', '=', 'submitted'),
+            ])
+    files = []
+    # file names of the selected and of the reported entries
+    known = set()
+    for entry in entries:
+        group = entry.group
+        if group is None or group.kind != PAYMENT_KIND[kind]:
+            continue
+        known.add(entry.filename)
+        if group.sepa_id not in groups:
+            print(f'  Hinweis    Zahlungsdatei {entry.filename} bleibt '
+                f'liegen: Zahlungsgruppe {group.rec_name} gehört nicht zum '
+                'Monat')
+            continue
+        path = os.path.join(folders['pain'], entry.filename)
+        if not os.path.exists(path):
+            path = os.path.join(folders['bank'], entry.filename)
+            if not os.path.exists(path):
+                fail(f'Zahlungsdatei {entry.filename} weder in OUT_PAIN noch '
+                    'in BANK.')
+            print(f'  Hinweis    {entry.filename} liegt schon in BANK '
+                '(abgebrochener Lauf), von dort gelesen')
+        with open(path, 'rb') as file:
+            files.append((entry.filename, file.read(), path))
+    for name in sorted(os.listdir(folders['pain'])):
+        if name.startswith(EXCHANGE_PREFIX[kind]) and name not in known:
+            print(f'  Hinweis    {name} in OUT_PAIN bleibt liegen: kein '
+                'exportierter Eintrag einer Zahlungsgruppe des Monats')
+    return files
+
+
+def exchange_pickup(folders, files):
+    "The banking software picks the files up: OUT_PAIN -> BANK"
+    for name, _, path in files:
+        target = os.path.join(folders['bank'], name)
+        if path != target:
+            os.replace(path, target)
+            print(f'  abgeholt   {name} -> BANK')
+
+
+def exchange_write(folders, name, data):
+    """Write the statement into IN_CAMT under a hidden temporary name first,
+    then rename it (the fetch of account_banking_folder skips hidden
+    names)"""
+    temp = os.path.join(folders['camt'], f'.{name}.tmp')
+    target = os.path.join(folders['camt'], name)
+    with open(temp, 'wb') as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(temp, target)
+    return target
+
+
+# ---------------------------------------------------------------------------
+# run
+# ---------------------------------------------------------------------------
+
+def run(company, kind, year, month, out, do_import, exchange=False,
+        database=None):
     StatementJournal = Model.get('account.statement.journal')
     Statement = Model.get('account.statement')
     until = datetime.date(year, month, calendar.monthrange(year, month)[1])
@@ -395,19 +659,26 @@ def run(company, kind, year, month, out, do_import):
             ('name', '=', STATEMENT_JOURNAL),
             ])
     if not journals:
-        print(f'ERROR: Kontoauszugsjournal "{STATEMENT_JOURNAL}" fehlt '
-            '(demo_setup.py E8).', file=sys.stderr)
-        sys.exit(1)
+        fail(f'Kontoauszugsjournal "{STATEMENT_JOURNAL}" fehlt '
+            '(demo_setup.py E8).')
     journal = journals[0]
     statement_id = f'{year}-{month:02d}-{SUFFIX[kind]}'
+    name = f'camt.053_{year}-{month:02d}_{kind}.xml'
     if Statement.find([('journal', '=', journal.id),
                 ('name', '=', statement_id)]):
-        print(f'  Auszug {statement_id} ist vorhanden - nichts geschrieben '
-            f'(Exit-Code {EXIT_EXISTS}).')
-        sys.exit(EXIT_EXISTS)
+        exists(statement_id)
+    if exchange:
+        folders = exchange_folders(company, database)
+        if exchange_exists(folders, name):
+            exists(statement_id)
 
-    folder = os.path.join(out, f'{year}-{month:02d}')
-    entries = pain_entries(folder, kind)
+    groups = month_groups(company, kind, year, month)
+    if exchange:
+        files = exchange_pain_files(folders, kind, groups)
+    else:
+        folder = os.path.join(out, f'{year}-{month:02d}')
+        files = folder_pain_files(folder, kind, groups)
+    entries = pain_entries([(n, d) for n, d, *_ in files], kind)
     if kind == 'in':
         entries += transfer_entries(company, year, month, until)
     if not entries:
@@ -422,16 +693,30 @@ def run(company, kind, year, month, out, do_import):
         if n.type == 'iban'][:1]
     created = datetime.datetime.combine(
         max(e['date'] for e in entries), datetime.time(18, 0))
+    sequence = statement_sequence(kind, month)
     data = build_camt053(statement_id, created, iban, BANK_BIC,
-        journal.currency.code, opening, entries)
+        journal.currency.code, opening, entries, sequence=sequence,
+        period=statement_period(year, month))
+    total = sum((e['amount'] for e in entries), Decimal(0))
+    print(f'  Auszug {statement_id} (Auszugsnummer {sequence}): '
+        f'{len(entries)} Buchungen, Saldo {opening:.2f} + {total:.2f} = '
+        f'{opening + total:.2f} EUR')
+    if exchange:
+        others = [n for n in sorted(os.listdir(folders['camt']))
+            if not n.startswith('.') and n != name]
+        if others:
+            print('  Hinweis    in IN_CAMT liegen noch nicht abgerufene '
+                f'Dateien ({", ".join(others)}); der Anfangssaldo stammt vom '
+                'letzten Auszug im Journal')
+        exchange_pickup(folders, files)
+        path = exchange_write(folders, name, data)
+        print(f'  Datei      {path} (nicht eingespielt: Abrufen und '
+            'Importieren in Tryton)')
+        return path
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder,
-        f'camt.053_{year}-{month:02d}_{kind}.xml')
+    path = os.path.join(folder, name)
     with open(path, 'wb') as file:
         file.write(data)
-    total = sum((e['amount'] for e in entries), Decimal(0))
-    print(f'  Auszug {statement_id}: {len(entries)} Buchungen, Saldo '
-        f'{opening:.2f} + {total:.2f} = {opening + total:.2f} EUR')
     print(f'  Datei      {path}')
     if do_import:
         import_statement(company, data, statement_id)
@@ -456,14 +741,23 @@ def main():
         choices=range(1, 13), metavar='1-12', help='Monat')
     parser.add_argument('--no-import', action='store_true',
         help='nur die Datei schreiben, nicht einspielen')
-    parser.add_argument('--out', default=DEFAULT_OUT,
-        help=f'Ordner der pain- und camt-Dateien (Default: {DEFAULT_OUT})')
+    parser.add_argument('--out', default=None,
+        help=f'Ordner der pain- und camt-Dateien (Default: {DEFAULT_OUT}); '
+        'nicht mit --exchange')
+    parser.add_argument('--exchange', action='store_true',
+        help='simulierte Banking-Software: pain-Dateien aus OUT_PAIN des '
+        'Austauschverzeichnisses, Auszug nach IN_CAMT, ohne Import')
     args = parser.parse_args()
+    if args.exchange and args.out is not None:
+        parser.error('--out ist mit --exchange nicht zulässig (die Ordner '
+            'kommen aus dem Austauschverzeichnis)')
+    out = args.out or DEFAULT_OUT
 
     title = 'Eingänge' if args.kind == 'in' else 'Ausgänge'
     print(f'Datenbank:  {args.database}')
     print(f'Auszug:     camt.053 {title}, {args.month:02d}/{args.year}'
-        + (' (ohne Import)' if args.no_import else ''))
+        + (' (Austauschverzeichnis, ohne Import)' if args.exchange
+            else ' (ohne Import)' if args.no_import else ''))
     cfg = config.set_trytond(database=args.database,
         **({'config_file': args.config} if args.config else {}))
     Company = Model.get('company.company')
@@ -476,8 +770,9 @@ def main():
     cfg._context['company'] = company.id
     print()
     try:
-        run(company, args.kind, args.year, args.month, args.out,
-            not args.no_import)
+        run(company, args.kind, args.year, args.month, out,
+            not args.no_import and not args.exchange,
+            exchange=args.exchange, database=args.database)
     except SystemExit:
         raise
     except Exception as exc:
