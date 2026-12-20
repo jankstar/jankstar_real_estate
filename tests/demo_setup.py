@@ -87,7 +87,7 @@ Ablauf:
         "... – Festgeldkonto" (2750, Festgeld-IBAN), Prüfung Saldo;
         Zahlungsjournale "SEPA-Überweisung Berliner Sparkasse"
         (Verrechnungskonto 2741) und "SEPA-Lastschrift Berliner Sparkasse"
-        (2742), beide mit pain.001.001.03 / pain.008.001.02 (der Standard
+        (2742), beide mit pain.001.001.09 / pain.008.001.08 (der Standard
         verlangt bei SEPA beide Formate), Verfahren SEPA,
         Giro-IBAN, Sammelbuchung, Entgelt SLEV, Verrechnungsjournal ZV,
         Buchungsverzögerung 0; Gläubiger-ID DE98ZZZ09999999999
@@ -323,8 +323,8 @@ PAYMENT_JOURNALS = [
     ('SEPA-Überweisung Berliner Sparkasse', '2741'),
     ('SEPA-Lastschrift Berliner Sparkasse', '2742'),
     ]
-PAYMENT_PAYABLE_FLAVOR = 'pain.001.001.03'
-PAYMENT_RECEIVABLE_FLAVOR = 'pain.008.001.02'
+PAYMENT_PAYABLE_FLAVOR = 'pain.001.001.09'
+PAYMENT_RECEIVABLE_FLAVOR = 'pain.008.001.08'
 PAYMENT_IBAN = 'DE46100500001234567890'
 PAYMENT_CHARGE_BEARER = 'SLEV'
 # rule 10 of an earlier version (key of the PmtInfId) - corrected; the

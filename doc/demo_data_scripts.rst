@@ -74,7 +74,9 @@ are given as day and month of the start year.
    while they carry the template name, with *Override Template*), the
    payment setup (step E8: account journals BSK and ZV, statement journals
    for the current and the deposit account, SEPA payment journals for
-   transfers and direct debits with the clearing accounts 2741/2742, the
+   transfers and direct debits with the clearing accounts 2741/2742 and
+   the message formats ``pain.001.001.09`` / ``pain.008.001.08`` (an
+   existing journal with other formats is kept and shown as a hint), the
    test creditor identifier ``DE98ZZZ09999999999`` and the statement rules
    10–50). Sets
    only empty fields, creates only what is missing; a different existing
@@ -206,7 +208,9 @@ are given as day and month of the start year.
    writes a camt.053 of the current account - ``--kind in`` the credits
    of the direct debit runs and the rent transfers of the tenants without
    mandate (contract number in the remittance information), ``--kind
-   out`` the debits of the transfer runs. The opening balance is the
+   out`` the debits of the transfer runs. Both generations of the pain
+   formats are read (``pain.001.001.03`` / ``.09``, ``pain.008.001.02`` /
+   ``.08``); the statement is a ``camt.053.001.02``. The opening balance is the
    closing balance of the last statement. By default the statement is
    imported, the rules are applied, it is validated and posted, and the
    clearing moves of the payments are posted (``--no-import``: file

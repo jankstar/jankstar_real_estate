@@ -29,6 +29,10 @@ Ablauf:
     --kind out  Auszug der Ausgänge <JJJJ>-<MM>-A: je pain.001-Zahlungsblock
                 eine Belastung (Sammelbuchung, MsgId und PmtInfId, Summe,
                 Buchungsdatum = Ausführungsdatum).
+    Die pain-Dateien werden in beiden Generationen gelesen (pain.001.001.03
+    / .09, pain.008.001.02 / .08): Datum direkt in ReqdExctnDt /
+    ReqdColltnDt oder im Unterelement Dt bzw. DtTm; fehlt es, Abbruch mit
+    Datei und PmtInfId.
     Anfangssaldo = Endsaldo des letzten Auszugs des Journals (sonst 0),
     Endsaldo = Anfangssaldo + Summe der Buchungen. Datei:
     <out>/<JJJJ-MM>/camt.053_<JJJJ-MM>_<in|out>.xml.
@@ -115,15 +119,29 @@ def _text(element, path):
     return found.text.strip() if found is not None and found.text else None
 
 
-def parse_pain(data):
-    """Payment blocks of a pain.001 / pain.008 message: list of dicts with
-    msg_id, pmt_inf_id, date, amount (sum of the transactions), count."""
+def _requested_date(info, source):
+    """Execution / collection date of a payment block: the date is the text
+    of ReqdColltnDt / ReqdExctnDt, since pain.001.001.08 ReqdExctnDt holds
+    a choice of Dt or DtTm (the date part is used)."""
+    for tag in ['ReqdColltnDt', 'ReqdExctnDt']:
+        value = (_text(info, tag) or _text(info, f'{tag}/Dt')
+            or _text(info, f'{tag}/DtTm'))
+        if value:
+            return datetime.date.fromisoformat(value[:10])
+    raise ValueError(f'{source}: Zahlungsblock (PmtInfId) '
+        f'{_text(info, "PmtInfId")} ohne Ausführungs- bzw. Einzugsdatum '
+        '(ReqdExctnDt / ReqdColltnDt)')
+
+
+def parse_pain(data, source='pain'):
+    """Payment blocks of a pain.001 / pain.008 message of any version: list
+    of dicts with msg_id, pmt_inf_id, date, amount (sum of the
+    transactions), count. source: file name for the error message."""
     root = ET.fromstring(data)
     message = root[0]
     msg_id = _text(message, 'GrpHdr/MsgId')
     blocks = []
     for info in _findall(message, 'PmtInf'):
-        date = (_text(info, 'ReqdColltnDt') or _text(info, 'ReqdExctnDt'))
         transactions = (_findall(info, 'CdtTrfTxInf')
             + _findall(info, 'DrctDbtTxInf'))
         amount = Decimal(0)
@@ -134,7 +152,7 @@ def parse_pain(data):
         blocks.append({
                 'msg_id': msg_id,
                 'pmt_inf_id': _text(info, 'PmtInfId'),
-                'date': datetime.date.fromisoformat(date),
+                'date': _requested_date(info, source),
                 'amount': amount,
                 'count': len(transactions),
                 })
@@ -231,7 +249,7 @@ def pain_entries(folder, kind):
     sign = 1 if kind == 'in' else -1
     for path in sorted(glob.glob(os.path.join(folder, f'{PAIN[kind]}_*.xml'))):
         with open(path, 'rb') as file:
-            for block in parse_pain(file.read()):
+            for block in parse_pain(file.read(), path):
                 entries.append({
                         'amount': sign * block['amount'],
                         'date': block['date'],
