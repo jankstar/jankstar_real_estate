@@ -333,20 +333,24 @@ def build_camt053(statement_id, created, iban, bic, currency, opening,
 # entries of the month
 # ---------------------------------------------------------------------------
 
-def month_groups(company, kind, year, month):
+def month_groups(company, kind, year, month, processing=True):
     """Payment groups of the month whose payments are still processing
-    (date of the payment in the month): {SEPA id (MsgId): group}"""
+    (date of the payment in the month): {SEPA id (MsgId): group}. With
+    processing=False the groups of the month in any state (demo_banking.py,
+    after the statement the payments have succeeded)."""
     Payment = Model.get('account.payment')
     first = datetime.date(year, month, 1)
     until = datetime.date(year, month, calendar.monthrange(year, month)[1])
-    payments = Payment.find([
-            ('company', '=', company.id),
-            ('kind', '=', PAYMENT_KIND[kind]),
-            ('state', '=', 'processing'),
-            ('date', '>=', first),
-            ('date', '<=', until),
-            ('group', '!=', None),
-            ])
+    domain = [
+        ('company', '=', company.id),
+        ('kind', '=', PAYMENT_KIND[kind]),
+        ('date', '>=', first),
+        ('date', '<=', until),
+        ('group', '!=', None),
+        ]
+    if processing:
+        domain.append(('state', '=', 'processing'))
+    payments = Payment.find(domain)
     return {p.group.sepa_id: p.group for p in payments if p.group.sepa_id}
 
 
@@ -463,7 +467,16 @@ def import_statement(company, data, statement_id):
     print(f'  eingespielt Auszug {statement.name}: '
         f'{len(statement.origins)} Herkünfte')
     statement.click('apply_rules')
-    statement = Statement(statement.id)
+    post_statement(Statement(statement.id))
+    return Statement(statement.id)
+
+
+def post_statement(statement):
+    """Validate and post a draft statement whose rules are applied, then
+    post the clearing moves of its payments; also used by demo_banking.py.
+    Returns False when an origin has no line (the statement stays draft,
+    hint), otherwise True."""
+    Statement = Model.get('account.statement')
     open_origins = [o for o in statement.origins if not o.lines]
     if open_origins:
         for origin in open_origins:
@@ -471,14 +484,14 @@ def import_statement(company, data, statement_id):
                 f'{origin.amount:.2f} {origin.description or ""}')
         print('  Hinweis    Auszug bleibt im Entwurf - Zuordnung von Hand '
             'im Client')
-        return statement
+        return False
     statement.click('validate_statement')
     statement.click('post')
     statement = Statement(statement.id)
     print(f'  gebucht    Auszug {statement.name}: {len(statement.lines)} '
         f'Zeilen, Endsaldo {statement.end_balance:.2f} EUR')
     post_clearing_moves(statement)
-    return statement
+    return True
 
 
 def post_clearing_moves(statement):
@@ -524,11 +537,12 @@ def exists(statement_id):
 def exchange_folders(company, database):
     """Exchange folder "Demo Banking-Software" of the company and its
     folders as absolute paths; error when something is missing (F12, F13).
-    Of the server configuration only the root is shown."""
+    Of the server configuration only the root is shown. Also used by
+    demo_banking.py."""
     try:
         Directory = Model.get('banking.folder')
     except KeyError:
-        fail('Modul account_banking_folder nicht aktiviert (--exchange).')
+        fail('Modul account_banking_folder nicht aktiviert.')
     from trytond.exceptions import UserError
     from trytond.modules.account_banking_folder.core import \
         config as server_config

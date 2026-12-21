@@ -36,6 +36,34 @@ Ablauf (Schrittnamen für --only/--skip):
                                      --kind payable)
                      camt_out        Kontoauszug der Ausgänge (demo_camt.py
                                      --kind out)
+                   --payment folder (Zahlungsverkehr über die
+                   Banking-Software, Modul account_banking_folder,
+                   Block Q14):
+                     contract_moves  periodische Buchung der Verträge
+                     debit           Lastschriftlauf pain.008 (demo_sepa.py
+                                     --kind receivable)
+                     debit_export    Zahlungsdatei vorbereiten und nach
+                                     OUT_PAIN exportieren (demo_banking.py
+                                     --step export --kind in)
+                     bank_in         Banking-Software und Bank: holt die
+                                     Datei ab, legt den Auszug der Eingänge
+                                     in IN_CAMT (demo_camt.py --kind in
+                                     --exchange)
+                     fetch_in        Auszug abrufen, importieren, buchen,
+                                     Abholung prüfen, archivieren
+                                     (demo_banking.py --step fetch --kind in)
+                     invoices        Eingangsrechnungen
+                     transfer        Überweisungslauf pain.001 (demo_sepa.py
+                                     --kind payable)
+                     transfer_export, bank_out, fetch_out
+                                     wie oben für die Überweisungen
+                                     (--kind out)
+                   Vor dem ersten Monat prüft demo_banking.py --step check,
+                   ob account_banking_folder aktiviert ist, roots/exchange
+                   in der trytond.conf gültig sind und das
+                   Austauschverzeichnis "Demo Banking-Software" mit Ordnern
+                   besteht (demo_setup.py E9); sonst Abbruch (auch mit
+                   --continue-on-error), die Monate werden nicht gestartet.
                    --payment classic (Zahlungen direkt auf 2740):
                      contract_moves, invoices, payment
     danach:        rent_survey, modernisation (nur mit --modernisation oder
@@ -53,9 +81,10 @@ Parameter:
     --from, --to        Monate im Format JJJJ-MM (Vorgabe: Januar bis
                         Dezember des Startjahres); --from <= --to
     --only, --skip      kommagetrennte Schrittnamen (nicht beide zugleich)
-    --payment           sepa (Vorgabe) oder classic, siehe Ablauf
+    --payment           sepa (Vorgabe), folder oder classic, siehe Ablauf
     --no-import         an die camt-Schritte weiterreichen (nur die Datei
-                        schreiben, Import von Hand im Client)
+                        schreiben, Import von Hand im Client); nicht mit
+                        --payment folder
     --modernisation     demo_modernisation.py am Ende mitlaufen lassen
     --execute           an demo_modernisation.py weiterreichen
     --continue-on-error nach einem Fehler weitermachen (Vorgabe: Abbruch
@@ -71,7 +100,8 @@ Monate nach dem Startjahr:
 Exit-Codes der Skripte:
     0 = ausgeführt, 1 = Fehler, 2 = falscher Aufruf (argparse),
     3 = Daten vorhanden, nichts angelegt (setup und Stammdaten-Skripte,
-    camt-Schritte bei vorhandenem Auszug, EXIT_EXISTS).
+    camt-Schritte bei vorhandenem Auszug, *_export/bank_*/fetch_*, wenn
+    alles erledigt ist, EXIT_EXISTS).
     demo_run.py zeigt 3 als "übersprungen (Daten vorhanden)", wertet es
     nicht als Fehler und läuft weiter.
 
@@ -85,13 +115,16 @@ Wiederholbarkeit:
     (spart die Verbindungen). Die Monatsschritte sind wiederholbar: contract_moves bucht nichts
     doppelt, invoices überspringt vorhandene Rechnungen, debit/transfer und
     payment zahlen nur offene Posten, camt_in/camt_out schreiben einen
-    vorhandenen Auszug nicht noch einmal. rent_survey überspringt vorhandene Zuordnungen,
+    vorhandenen Auszug nicht noch einmal; im Modus folder exportiert
+    *_export nur Gruppen, die noch nicht exportiert sind, bank_* schreibt
+    einen vorhandenen Auszug nicht noch einmal, fetch_* setzt beim
+    vorhandenen Zustand fort. rent_survey überspringt vorhandene Zuordnungen,
     modernisation bricht ab, wenn die Maßnahme existiert.
 
 Verwendung:
     python tests/demo_run.py --database <Datenbankname> [--config <trytond.conf>] [--year <Startjahr>]
         [--from JJJJ-MM] [--to JJJJ-MM] [--only <Schritte> | --skip <Schritte>]
-        [--payment sepa|classic] [--no-import]
+        [--payment sepa|folder|classic] [--no-import]
         [--modernisation [--execute]] [--continue-on-error] [--dry-run]
 
 Beispiele (Startjahr 2025):
@@ -99,6 +132,7 @@ Beispiele (Startjahr 2025):
     python tests/demo_run.py --database demo --to 2025-03
     python tests/demo_run.py --database demo --from 2025-04 --to 2025-06 \\
         --skip setup,kreditor,immo,contracts,bank,billing_unit,rent_survey
+    python tests/demo_run.py --database demo --payment folder --to 2025-02
     python tests/demo_run.py --database demo --payment classic
     python tests/demo_run.py --database demo --dry-run
 """
@@ -125,11 +159,15 @@ MASTER_STEPS = ['setup', 'kreditor', 'immo', 'contracts', 'bank',
 MONTH_STEPS = {
     'sepa': ['contract_moves', 'debit', 'camt_in', 'invoices', 'transfer',
         'camt_out'],
+    'folder': ['contract_moves', 'debit', 'debit_export', 'bank_in',
+        'fetch_in', 'invoices', 'transfer', 'transfer_export', 'bank_out',
+        'fetch_out'],
     'classic': ['contract_moves', 'invoices', 'payment'],
     }
 FINAL_STEPS = ['rent_survey', 'modernisation']
 ALL_MONTH_STEPS = list(dict.fromkeys(
-        MONTH_STEPS['sepa'] + MONTH_STEPS['classic']))
+        MONTH_STEPS['sepa'] + MONTH_STEPS['folder']
+        + MONTH_STEPS['classic']))
 ALL_STEPS = MASTER_STEPS + ALL_MONTH_STEPS + FINAL_STEPS
 CAMT_STEPS = ['camt_in', 'camt_out']
 
@@ -148,6 +186,14 @@ SCRIPTS = {
     'camt_in': ('demo_camt.py', None),
     'transfer': ('demo_sepa.py', None),
     'camt_out': ('demo_camt.py', None),
+    'debit_export': ('demo_banking.py', None),
+    'bank_in': ('demo_camt.py', None),
+    'fetch_in': ('demo_banking.py', None),
+    'transfer_export': ('demo_banking.py', None),
+    'bank_out': ('demo_camt.py', None),
+    'fetch_out': ('demo_banking.py', None),
+    # check of the mode folder before the first month, no step name
+    'banking_check': ('demo_banking.py', False),
     'rent_survey': ('demo_rent_survey.py', True),
     'modernisation': ('demo_modernisation.py', False),
     }
@@ -157,7 +203,16 @@ STEP_ARGS = {
     'camt_in': ['--kind', 'in'],
     'transfer': ['--kind', 'payable'],
     'camt_out': ['--kind', 'out'],
+    'debit_export': ['--step', 'export', '--kind', 'in'],
+    'bank_in': ['--kind', 'in', '--exchange'],
+    'fetch_in': ['--step', 'fetch', '--kind', 'in'],
+    'transfer_export': ['--step', 'export', '--kind', 'out'],
+    'bank_out': ['--kind', 'out', '--exchange'],
+    'fetch_out': ['--step', 'fetch', '--kind', 'out'],
+    'banking_check': ['--step', 'check'],
     }
+# label of the check of the mode folder; a failure stops the run
+BANKING_CHECK = 'banking_check'
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +278,10 @@ def build_steps(args):
     for name in MASTER_STEPS:
         if selected(name):
             steps.append((name, name, command(name), None))
+    if args.payment == 'folder' and any(
+            selected(n) for n in MONTH_STEPS['folder']):
+        steps.append((BANKING_CHECK, BANKING_CHECK, command(BANKING_CHECK),
+                None))
     for year, month in months(args.from_, args.to):
         for name in MONTH_STEPS[args.payment]:
             if not selected(name):
@@ -272,10 +331,12 @@ def main():
         metavar='SCHRITTE', help='nur diese Schritte (kommagetrennt)')
     parser.add_argument('--skip', type=parse_steps, default=None,
         metavar='SCHRITTE', help='diese Schritte auslassen (kommagetrennt)')
-    parser.add_argument('--payment', choices=['sepa', 'classic'],
+    parser.add_argument('--payment', choices=['sepa', 'folder', 'classic'],
         default='sepa',
         help='Zahlungsverkehr je Monat: sepa = Lastschrift, camt Eingänge, '
-        'Überweisung, camt Ausgänge (Vorgabe); classic = demo_payment.py')
+        'Überweisung, camt Ausgänge (Vorgabe); folder = wie sepa über die '
+        'Banking-Software (account_banking_folder); classic = '
+        'demo_payment.py')
     parser.add_argument('--no-import', action='store_true',
         help='camt-Schritte: nur die Datei schreiben, nicht einspielen')
     parser.add_argument('--modernisation', action='store_true',
@@ -290,6 +351,9 @@ def main():
 
     if args.only and args.skip:
         parser.error('--only und --skip nicht zugleich')
+    if args.no_import and args.payment == 'folder':
+        parser.error('--no-import nicht mit --payment folder (der Import '
+            'ist ein eigener Schritt)')
     other = [n for n in (args.only or [])
         if n in ALL_MONTH_STEPS and n not in MONTH_STEPS[args.payment]]
     if other:
@@ -318,7 +382,7 @@ def main():
     if args.dry_run:
         print()
         for i, (label, _, cmd, hint) in enumerate(steps, 1):
-            print(f'[{i:3d}] {label:22} {show(cmd)}')
+            print(f'[{i:3d}] {label:24} {show(cmd)}')
             if hint:
                 print(f'      {hint}')
         return
@@ -342,12 +406,16 @@ def main():
         results.append((label, status, code, duration))
         if code not in STATUS:
             failed = True
+            if label == BANKING_CHECK:
+                print('Modus folder: Voraussetzungen fehlen (siehe oben) - '
+                    'die Monate werden nicht gestartet.', flush=True)
+                args.continue_on_error = False
 
     print(f'\n{"=" * 78}\nÜbersicht\n{"=" * 78}')
     for label, status, code, duration in results:
         detail = (f'Exit-Code {code}, {duration:.1f} s'
             if code is not None else '')
-        print(f'  {label:22} {status:31} {detail}')
+        print(f'  {label:24} {status:31} {detail}')
     if failed:
         print('\nMindestens ein Schritt ist fehlgeschlagen.')
         sys.exit(1)
