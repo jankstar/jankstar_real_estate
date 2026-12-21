@@ -30,7 +30,7 @@ Ablauf:
         (Standard: beantragen, bestätigen).
     Die übrigen Mieter (gerades N) bleiben ohne Bankverbindung; sie
     überweisen die Miete mit der Vertragsnummer im Verwendungszweck
-    (simulierte Bank, demo_sepa.py).
+    (simulierte Bank, demo_camt.py).
 
     IBAN: fiktive Kontonummer mit gültiger Prüfziffer (ISO 7064 Mod 97),
     fest aus der Partei gebildet und damit wiederholbar: Kreditor i (in

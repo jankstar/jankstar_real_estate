@@ -11,8 +11,10 @@ Zweck:
     die Zahlungsdateien exportieren (--step export), die Auszüge abrufen,
     importieren, buchen, die Abholung prüfen und archivieren (--step fetch).
     Die Banking-Software mit Bank spielt demo_camt.py --exchange. Benutzt
-    werden die Assistenten und Knöpfe des Clients, nicht "Bankaustausch
-    ausführen" (wirkt auf alle Verzeichnisse, F13).
+    werden die Assistenten und Knöpfe des Clients, nicht "Banking-Austausch
+    ausführen" (wirkt auf alle Austauschverzeichnisse, F13). Namen in
+    Anführungszeichen wie im deutschen Client; Zustände in der Ausgabe
+    ebenso, sofern die deutschen Übersetzungen geladen sind.
 
 Voraussetzungen:
     Modul account_banking_folder aktiviert, Austauschverzeichnis "Demo
@@ -23,17 +25,17 @@ Voraussetzungen:
 
 Ablauf:
     --step export (Kap. 4.4, 2a und 2b)
-        "Zahlungsdateien (OUT) vorbereiten" für das Verzeichnis; danach
+        "Zahlungsdateien bereitstellen (OUT)" für das Verzeichnis; danach
         werden nur die Einträge der Zahlungsgruppen des Monats exportiert,
         deren Zahlungen noch in Bearbeitung sind (Datum im Monat, --kind in
         = Lastschriften pain.008, out = Überweisungen pain.001; F9). Andere
-        Einträge im Zustand "Bereit" (z. B. Gruppen aus Monaten im Modus
-        sepa) bleiben liegen (Hinweis). Export mit "Exportieren"; weicht die
-        Datei vom XSD-Schema ab (xsd_dir gesetzt), mit "Exportieren trotz
-        XSD-Abweichung" und Hinweis (F10).
+        Einträge im Zustand "Bereit zum Export" (z. B. Gruppen aus Monaten
+        im Modus sepa) bleiben liegen (Hinweis). Export mit "Exportieren";
+        weicht die Datei vom XSD-Schema ab (xsd_dir gesetzt), mit
+        "Exportieren trotz XSD-Abweichung" und Hinweis (F10).
     --step fetch (Kap. 4.4, 4a bis 6b)
-        "Auszugsdateien (IN) abrufen" (nur wenn der Eintrag des Auszugs
-        <JJJJ>-<MM>-E bzw. -A noch fehlt), Importieren des Eintrags der
+        "Auszugsdateien abrufen (IN)" (nur wenn der Eintrag des Auszugs
+        <JJJJ>-<MM>-E bzw. -A noch fehlt), "Importieren" des Eintrags der
         Datei camt.053_<JJJJ-MM>_<in|out>.xml (die Auszugsregeln wendet der
         Import an), Prüfen und Buchen des Auszugs und Buchen der
         Verrechnungsbuchungen (wie demo_camt.py), "Abholung prüfen" der
@@ -106,10 +108,12 @@ def check_runs(directory, since, text):
             ], order=[('id', 'ASC')])
     failed = [r for r in runs if r.state != RUN_DONE]
     for run in failed:
-        print(f'  Lauf {run.id} {run.function}: {run.state} - '
+        print(f'  Banking-Lauf {run.id} '
+            f'"{demo_camt.client_label(run, "function", run.function)}": '
+            f'{demo_camt.client_label(run, "state", run.state)} - '
             f'{run.summary or ""}', file=sys.stderr)
     if failed:
-        fail(f'{text}: Lauf nicht erledigt (Banking-Läufe im Client).')
+        fail(f'{text}: Lauf nicht "Erledigt" (Banking-Läufe im Client).')
     return runs
 
 
@@ -118,8 +122,11 @@ def expect(entry, states, text, message_field):
     entry.reload()
     if entry.state not in states:
         message = getattr(entry, message_field, None) or ''
+        state, *expected = [demo_camt.client_label(entry, 'state', s)
+            for s in [entry.state, *states]]
         fail(f'{text}: {entry.filename or entry.rec_name} im Zustand '
-            f'{entry.state}, erwartet {"/".join(states)}. {message}'.strip())
+            f'"{state}", erwartet "{"/".join(expected)}". '
+            f'{message}'.strip())
 
 
 def click(entry, button, text, message_field, states, directory):
@@ -165,8 +172,9 @@ def export(company, kind, year, month, database):
     if not todo:
         for group in groups.values():
             entry = entry_of_group(entries(), group)
+            state = demo_camt.client_label(entry, 'state', entry.state)
             print(f'  vorhanden  Zahlungsgruppe {group.rec_name}: '
-                f'{entry.filename} ({entry.state})')
+                f'{entry.filename} ({state})')
         print(f'  alles exportiert (Exit-Code {EXIT_EXISTS}).')
         sys.exit(EXIT_EXISTS)
 
@@ -176,7 +184,7 @@ def export(company, kind, year, month, database):
         action=wizard_action('banking.payment.file.collect'))
     wizard.form.directory = directory
     wizard.execute('collect')
-    check_runs(directory, since, 'Zahlungsdateien vorbereiten')
+    check_runs(directory, since, 'Zahlungsdateien bereitstellen (OUT)')
 
     all_entries = entries()
     group_ids = {g.id for g in groups.values()}
@@ -185,14 +193,15 @@ def export(company, kind, year, month, database):
                 and entry.group.kind == PAYMENT_KIND[kind]
                 and entry.group.id not in group_ids):
             print(f'  Hinweis    Zahlungsgruppe {entry.group.rec_name} '
-                '(nicht dieser Monat oder schon gebucht) bleibt bereit, nicht '
-                'exportiert')
+                '(nicht dieser Monat oder schon gebucht) bleibt "Bereit '
+                'zum Export", nicht exportiert')
     for group in todo:
         entry = entry_of_group(all_entries, group)
         if entry is None:
             fail(f'Zahlungsgruppe {group.rec_name}: kein Eintrag nach '
-                '"Vorbereiten" (SEPA-Nachricht nicht wartend oder vor '
-                '"Exportieren ab" des Verzeichnisses erstellt).')
+                '"Zahlungsdateien bereitstellen (OUT)" (SEPA-Nachricht '
+                'nicht wartend oder vor "Export ab" des '
+                'Austauschverzeichnisses erstellt).')
         if entry.state in PAIN_DONE:
             continue
         expect(entry, ['ready'], f'Zahlungsgruppe {group.rec_name}',
@@ -244,7 +253,7 @@ def fetch(company, kind, year, month, database):
             action=wizard_action('banking.statement.file.collect'))
         wizard.form.directory = directory
         wizard.execute('collect')
-        check_runs(directory, since, 'Auszugsdateien abrufen')
+        check_runs(directory, since, 'Auszugsdateien abrufen (IN)')
         entry = camt_entry()
         if entry is None:
             if groups:
@@ -254,7 +263,8 @@ def fetch(company, kind, year, month, database):
                 'des Monats - nichts abzurufen')
             return
         changed = True
-        print(f'  abgerufen  {name}: {entry.state}')
+        print(f'  abgerufen  {name}: '
+            f'{demo_camt.client_label(entry, "state", entry.state)}')
     # 4b: import (the statement rules are applied by the import)
     if entry.state not in ('imported', 'archived'):
         expect(entry, ['ready'], f'Auszugsdatei {name}', 'message')

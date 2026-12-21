@@ -18,9 +18,14 @@ trytond.conf]`` — not via tox/xmlrunner.
    ``--payment sepa`` (default): ``contract_moves``, ``debit`` (direct
    debit run), ``camt_in`` (statement of the incoming payments),
    ``invoices``, ``transfer`` (transfer run), ``camt_out`` (statement of
-   the outgoing payments); with ``--payment classic``:
-   ``contract_moves``, ``invoices``, ``payment``. ``--no-import`` is
-   passed on to the statement steps (file only). Then ``rent_survey`` and,
+   the outgoing payments); with ``--payment folder`` (exchange with a
+   banking software through the module ``account_banking_folder``, see
+   `Payments through account_banking_folder`_): ``contract_moves``,
+   ``debit``, ``debit_export``, ``bank_in``, ``fetch_in``, ``invoices``,
+   ``transfer``, ``transfer_export``, ``bank_out``, ``fetch_out``; with
+   ``--payment classic``: ``contract_moves``, ``invoices``, ``payment``.
+   ``--no-import`` is passed on to the statement steps (file only) and is
+   refused with ``--payment folder``. Then ``rent_survey`` and,
    with ``--modernisation`` (or in ``--only``), ``modernisation``
    (``--execute`` is passed on). ``--year`` is the start year (default
    current year − 1), ``--continue-on-error`` continues after a failed
@@ -30,15 +35,16 @@ trytond.conf]`` — not via tox/xmlrunner.
    step failed, else 0. Exit codes of the scripts: 0 = done, 1 = error,
    2 = wrong call (argparse), 3 = data exist, nothing created
    (``EXIT_EXISTS`` in ``demo_setup.py``, ``demo_kreditor.py``, ``demo_immo.py``,
-   ``demo_contracts.py``, ``demo_billing_unit.py``, which stop if their
-   data exist) - ``demo_run.py`` shows 3 as *skipped (data exist)*, no
+   ``demo_contracts.py``, ``demo_bank.py``, ``demo_billing_unit.py``,
+   which stop if their data exist; ``demo_camt.py`` if the statement
+   exists, ``demo_banking.py`` if everything is done) - ``demo_run.py`` shows 3 as *skipped (data exist)*, no
    error, and continues; so a further run (e.g. more months) works without
-   ``--skip``, ``--skip setup,kreditor,immo,contracts,billing_unit`` remains
-   possible. Months after the start
+   ``--skip``, ``--skip setup,kreditor,immo,contracts,bank,billing_unit``
+   remains possible. Months after the start
    year are allowed; purchase invoices then only find settlement units if
    billing units exist for that year (a hint is printed)::
 
-      python tests/demo_run.py --database <db> [--config trytond.conf] [--year 2025] [--from 2025-01] [--to 2025-12] [--only <steps> | --skip <steps>] [--payment sepa|classic] [--no-import] [--modernisation [--execute]] [--continue-on-error] [--dry-run]
+      python tests/demo_run.py --database <db> [--config trytond.conf] [--year 2025] [--from 2025-01] [--to 2025-12] [--only <steps> | --skip <steps>] [--payment sepa|folder|classic] [--no-import] [--modernisation [--execute]] [--continue-on-error] [--dry-run]
 
 The single scripts, in the order of the run (each step builds on the
 previous one's data):
@@ -84,6 +90,10 @@ are given as day and month of the start year.
    set, 3 = everything exists::
 
       python tests/demo_setup.py --database <db> [--config trytond.conf] [--year 2025]
+
+   Step E9 creates the exchange folder of ``account_banking_folder`` if
+   that module is activated, see `Payments through
+   account_banking_folder`_.
 
 ``tests/demo_immo.py``
    No prerequisites. Creates two properties (*Musterstraße 1-4* and
@@ -198,8 +208,8 @@ are given as day and month of the start year.
    rent receivables due in the month of the contracts with a mandate
    (pain.008, mandate of the contract). All payments of a run have one
    date, so every group has one payment block (batch booking). The SEPA
-   message is written to ``tests/sepa/<YYYY-MM>/``; a second run pays
-   nothing twice::
+   message is written to ``tests/sepa/<database>/<YYYY-MM>/`` (``--out``
+   replaces ``tests/sepa``); a second run pays nothing twice::
 
       python tests/demo_sepa.py --database <db> --kind payable --year 2025 --month 1
 
@@ -215,19 +225,45 @@ are given as day and month of the start year.
    imported, the rules are applied, it is validated and posted, and the
    clearing moves of the payments are posted (``--no-import``: file
    only). A statement that exists already is not written again (exit
-   code 3)::
+   code 3). Only the pain files of the payment groups of the month whose
+   payments are still *Processing* are read (found by the message ID);
+   other files in the folder stay untouched and are shown as a hint, a
+   group without a file is reported too. The pain files and the statement
+   lie in ``tests/sepa/<database>/<YYYY-MM>/`` (``--out`` replaces
+   ``tests/sepa``); files of earlier versions directly below
+   ``tests/sepa/<YYYY-MM>/`` are no longer read. Every
+   statement carries an electronic sequence number (per year, incoming
+   2 × month − 1, outgoing 2 × month) and the period of the month. With
+   ``--exchange`` the script plays the banking software of
+   ``account_banking_folder``, see `Payments through
+   account_banking_folder`_::
 
       python tests/demo_camt.py --database <db> --kind in --year 2025 --month 1
+      python tests/demo_camt.py --database <db> --kind in --year 2025 --month 1 --exchange
+
+``tests/demo_banking.py``
+   Tryton side of ``--payment folder``, with the wizards and buttons of
+   the client. ``--step export`` runs *Prepare Payment Files (OUT)* and
+   *Export* for the files of the month (``--kind in`` direct debits,
+   ``out`` transfers); ``--step fetch`` runs *Fetch Statement Files (IN)*
+   and *Import*, posts the statement, then *Check Pickup* and *Archive* for
+   the entries of the month; ``--step check`` only
+   checks the prerequisites (no ``--kind``/``--month``). Exit code 1 if an
+   entry or a banking run is not in the expected state, 3 = everything is
+   done already::
+
+      python tests/demo_banking.py --database <db> --step export --kind in --year 2025 --month 1
+      python tests/demo_banking.py --database <db> --step fetch --kind in --year 2025 --month 1
+      python tests/demo_banking.py --database <db> --step check
 
 ``tests/demo_billing_unit.py``
    Requires ``demo_immo.py``. Creates two billing units per property:
    *Kalte Betriebskosten* (measurement- and consumption-based settlement
    units, vacancy allocated to the owner) and *Heizkosten*
    (``external_billing=True``, settlement units use
-   ``allocation_from_external_billing``). Billing units are left in state
-   ``draft`` — anything that requires a later state (e.g.
-   ``demo_invoices.py``'s settlement-unit lookup) needs the workflow
-   advanced manually first::
+   ``allocation_from_external_billing``). Both billing units are approved at
+   the end (state ``approved``), so ``demo_invoices.py`` finds their
+   settlement units without a manual step::
 
       python tests/demo_billing_unit.py --database <db> [--config trytond.conf] [--year 2025]
 
@@ -252,16 +288,17 @@ are given as day and month of the start year.
 ``tests/demo_kreditor.py``
    No prerequisites. Creates 11 supplier/creditor parties (property tax
    office, building insurer, utilities, cleaning, caretaker, gardening,
-   chimney sweep, heating maintenance), each with an invoice/delivery
-   address, phone (030 23125 501 ff.) and e-mail
+   chimney sweep, heating maintenance), each with an invoice
+   address (also delivery address if the module ``stock`` is activated),
+   phone (030 23125 501 ff.) and e-mail
    ``lieferant_<n>@example.org``::
 
       python tests/demo_kreditor.py --database <db> [--config trytond.conf]
 
 ``tests/demo_invoices.py``
    Requires ``demo_kreditor.py``, ``demo_immo.py``, and
-   ``demo_billing_unit.py`` (with billing units advanced past ``draft`` so
-   settlement units can be looked up). Creates the corresponding purchase
+   ``demo_billing_unit.py`` (approved billing units, in which the
+   settlement units are looked up). Creates the corresponding purchase
    invoices — one-off and recurring — for each property. The lines only
    carry the property (assignment control *Operating Costs*); the invoices
    are posted, which creates one operating cost document per line, and each
@@ -339,3 +376,70 @@ are given as day and month of the start year.
 
       python tests/migrate_run_rents.py --database <db> [--config trytond.conf] [--run AL-2026-0001] [--rent 6.00] [--spread 0.20] [--recalculate] [--dry-run]
 
+Payments through account_banking_folder
+=======================================
+
+``demo_run.py --payment folder`` runs the payments as with a real banking
+software: Tryton exports the pain files into a folder, the simulated
+banking software picks them up and stores the camt.053 statements, Tryton
+fetches, imports and posts them. ``account_banking_folder`` is an optional
+module for this mode only; ``real_estate`` does not depend on it, and the
+modes ``sepa`` and ``classic`` run without it.
+
+Prerequisites by hand:
+
+- the module ``account_banking_folder`` is activated in the database,
+- the server configuration names one absolute root folder that exists, and
+  the exchange is switched on:
+
+  .. code-block:: ini
+
+     [account_banking_folder]
+     roots = /path/to/exchange
+     exchange = True
+
+``demo_setup.py`` (step E9) then creates the exchange folder *Demo
+Banking-Software* for the current account and these folders below
+``<root>/demo/<database>/``:
+
+``OUT_PAIN``, ``TMP``
+   exported payment files, and the staging folder of the export
+``BANK``
+   payment files picked up by the simulated banking software
+``IN_CAMT``, ``IN_ARCHIVE``, ``ERROR``
+   statements to be fetched, imported statements, statements with errors
+
+Nothing is created, only a hint is printed, if the configuration is
+missing or invalid, if admin does not belong to the company, if the
+company has another active exchange folder or if *Demo Banking-Software* is
+archived. The scheduled tasks of ``account_banking_folder`` stay inactive.
+
+Steps per month and direction:
+
+1. ``debit_export`` / ``transfer_export``: ``demo_banking.py --step
+   export`` writes the payment file into ``OUT_PAIN``.
+2. ``bank_in`` / ``bank_out``: ``demo_camt.py --exchange`` moves the file
+   to ``BANK`` and writes the statement into ``IN_CAMT``.
+3. ``fetch_in`` / ``fetch_out``: ``demo_banking.py --step fetch`` imports
+   and posts the statement (the file moves to ``IN_ARCHIVE``) and archives
+   the entries.
+
+Notes:
+
+- Before the first month the step ``banking_check`` checks the
+  prerequisites. If it fails, no month is started, even with
+  ``--continue-on-error``.
+- After an error nothing is discarded; the same call continues from the
+  existing state.
+- If ``xsd_dir`` is set and a payment file deviates from the XSD schema, it
+  is exported anyway and a hint is printed.
+- If a statement line cannot be assigned, the statement stays in draft and
+  ``--step fetch`` ends with exit code 1 (only a hint with ``--payment
+  sepa``).
+- After a change from ``sepa`` to ``folder`` the payment files of the
+  earlier months are prepared too, but not exported. They stay *Ready to Export* and
+  can be discarded by hand.
+
+Example::
+
+   python tests/demo_run.py --database <db> --payment folder --to 2025-02

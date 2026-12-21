@@ -95,8 +95,8 @@ Das Skript legt folgende Objekte an:
   - Direkt danach die Benutzer (ohne Passwort, Gesellschaft und erlaubte
     Gesellschaften = Company, Sprache Deutsch, Gruppen über die XML-ID):
       - verwalter_1 "Verwalter 1", Mitarbeiter Verwalter 1, Gruppen Real
-        Estate Administration, Real Estate Object, Accounting, Party
-        Administration;
+        Estate Administration, Real Estate Object, Accounting, Payment,
+        Statement, Party Administration;
       - hausmeister_1 "Hausmeister 1", Mitarbeiter Hausmeister 1, Gruppen
         Real Estate View, Real Estate Object.
     Ein vorhandener Benutzer mit gleichem Login wird nicht geändert (fehlt

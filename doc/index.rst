@@ -1,6 +1,19 @@
 Real Estate Module for Tryton
 ##############################
 
+|tryton| |python| |tests| |coverage|
+
+.. |tryton| image:: https://img.shields.io/badge/Tryton-8.2-blue
+   :alt: Tryton 8.2
+.. |python| image:: https://img.shields.io/badge/Python-3.10%E2%80%933.13-blue
+   :alt: Python 3.10–3.13
+.. |tests| image:: https://img.shields.io/badge/tests-138%20passed-brightgreen
+   :alt: Tests: 138 passed
+.. |coverage| image:: https://img.shields.io/badge/coverage-64%25-yellow
+   :alt: Coverage: 64 %
+
+Test figures as of 21.12.2026 (SQLite).
+
 A Tryton ERP module for real estate management. Packaged as ``jankstar_real_estate``,
 targeting Tryton 8.2 and Python 3.10–3.13.
 

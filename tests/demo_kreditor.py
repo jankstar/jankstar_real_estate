@@ -33,10 +33,10 @@ Jede Party erhält:
   - Telefon und E-Mail: lieferant_<n>@example.org (n = Reihenfolge oben,
     1-11) und 030 23125 501 ... 511 (Bereich für Film und Fernsehen,
     getrennt von den Mietern aus demo_contracts.py mit 001 ff.)
-  - Kategorie 'Lieferant' (falls in der DB vorhanden)
   - Partei-Rolle 'Lieferanten' (real_estate.party.role_number, Nummer
     40000, Standarddaten core/party.xml); fehlt sie, nur eine Warnung
-  - Eine Rechnungsadresse (invoice=True) und Lieferadresse (delivery=True)
+  - Eine Rechnungsadresse (invoice=True) und Lieferadresse (delivery=True,
+    nur wenn das Feld existiert: Standardmodul stock)
 
 Das Skript ist idempotent: es bricht ab, wenn "Land Berlin" als Party
 bereits in der Datenbank existiert.
@@ -172,12 +172,6 @@ def get_lang_de():
     return results[0] if results else None
 
 
-def get_supplier_category():
-    Category = Model.get('party.category')
-    results = Category.find([('name', 'ilike', '%lieferant%')])
-    return results[0] if results else None
-
-
 def get_role_number(number: int, label: str):
     """Party role (real_estate.party.role_number) by its number -
     language independent; None with a warning when it is missing."""
@@ -208,7 +202,7 @@ def add_contact_mechanisms(party, number: int) -> str:
     return f'{phone}, {email}'
 
 
-def create_kreditor(data: dict, country, lang, category,
+def create_kreditor(data: dict, country, lang,
                     role_number=None, number: int = 1) -> None:
     Party = Model.get('party.party')
     Address = Model.get('party.address')
@@ -237,7 +231,9 @@ def create_kreditor(data: dict, country, lang, category,
     if country:
         address.country = country
     address.invoice = True
-    address.delivery = True
+    # field of the standard module stock, no dependency of real_estate
+    if hasattr(address, 'delivery'):
+        address.delivery = True
     address.save()
     contact = add_contact_mechanisms(party, number)
 
@@ -265,13 +261,11 @@ def main():
 
     country = get_country_de()
     lang = get_lang_de()
-    category = get_supplier_category()
     supplier_role = get_role_number(SUPPLIER_ROLE_NUMBER, 'Lieferanten')
 
     print('Lege Kreditoren an ...')
     for number, data in enumerate(KREDITOREN, 1):
-        create_kreditor(data, country, lang, category, supplier_role,
-            number)
+        create_kreditor(data, country, lang, supplier_role, number)
 
     print('Fertig.')
 

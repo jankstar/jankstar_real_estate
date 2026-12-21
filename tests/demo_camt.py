@@ -19,7 +19,8 @@ Voraussetzungen:
     Mit --exchange zusätzlich: Modul account_banking_folder aktiviert,
     Austauschverzeichnis "Demo Banking-Software" (demo_setup.py E9), in der
     trytond.conf roots und exchange gesetzt, die pain-Dateien des Monats
-    mit account_banking_folder exportiert (Zustand "Exportiert").
+    mit account_banking_folder exportiert (Zahlungsdateien (OUT) im
+    Zustand "Exportiert").
 
 Ablauf:
     --kind in   Auszug der Eingänge <JJJJ>-<MM>-E:
@@ -49,7 +50,11 @@ Ablauf:
     und Name <JJJJ>-<MM>-E/A, elektronische Auszugsnummer ElctrncSeqNb je
     Jahr fortlaufend (E = 2 x Monat - 1, A = 2 x Monat), Zeitraum FrToDt
     vom Monatsanfang 00:00:00 bis zum Monatsende 23:59:59. Datei:
-    <out>/<JJJJ-MM>/camt.053_<JJJJ-MM>_<in|out>.xml.
+    <out>/<Datenbank>/<JJJJ-MM>/camt.053_<JJJJ-MM>_<in|out>.xml, im selben
+    Ordner wie die pain-Dateien (demo_sepa.py; Vorgabe für <out>:
+    tests/sepa). Fehlt dort die Datei einer Zahlungsgruppe des Monats,
+    Hinweis; der Auszug entsteht ohne sie. Dateien früherer Fassungen direkt
+    unter <out>/<JJJJ-MM>/ bleiben liegen und werden nicht mehr gelesen.
 
     Einspielen (Vorgabe, abschaltbar mit --no-import): Assistent
     "Kontoauszüge importieren" (camt_053_001), "Regeln anwenden",
@@ -70,16 +75,16 @@ Ablauf:
       zum Monat gehört; gelesen wird deren Datei in OUT_PAIN. Andere
       Einträge und Dateien bleiben liegen (Hinweis).
     - Abholung: die gelesenen Dateien werden nach demo/<Datenbank>/BANK
-      verschoben (account_banking_folder erkennt daran die Abholung). Liegt
+      verschoben ("Abholung prüfen" erkennt daran die Abholung). Liegt
       die Datei eines ausgewählten Eintrags schon in BANK (abgebrochener
       Lauf), wird sie von dort gelesen.
-    - Der camt.053 wird in IN_CAMT zuerst als .<Name>.tmp geschrieben (das
-      Abrufen übergeht Namen mit Punkt am Anfang) und dann umbenannt; Name
-      camt.053_<JJJJ-MM>_<in|out>.xml.
-    - Kein Einspielen: Abrufen, Importieren und Buchen übernimmt Tryton
-      (account_banking_folder). --exchange schließt den Import aus;
-      --no-import ist damit ohne Wirkung, --out ist mit --exchange nicht
-      zulässig (Exit-Code 2).
+    - Der camt.053 wird in IN_CAMT zuerst als .<Name>.tmp geschrieben
+      ("Auszugsdateien abrufen (IN)" übergeht Namen mit Punkt am Anfang) und
+      dann umbenannt; Name camt.053_<JJJJ-MM>_<in|out>.xml.
+    - Kein Einspielen: "Auszugsdateien abrufen (IN)", "Importieren" und das
+      Buchen übernimmt Tryton (demo_banking.py --step fetch). --exchange
+      schließt den Import aus; --no-import ist damit ohne Wirkung, --out ist
+      mit --exchange nicht zulässig (Exit-Code 2).
     - Wiederholbar: Auszug mit dieser Nummer im Journal, Datei mit diesem
       Namen in IN_CAMT oder IN_ARCHIVE oder ein nicht verworfener Eintrag
       (banking.statement.file) mit diesem Namen: nichts geschrieben und
@@ -329,6 +334,11 @@ def build_camt053(statement_id, created, iban, bic, currency, opening,
     return ET.tostring(document, encoding='utf-8', xml_declaration=True)
 
 
+def month_folder(out, database, year, month):
+    "Folder of the pain and camt files of a month, per database"
+    return os.path.join(out, database, f'{year}-{month:02d}')
+
+
 # ---------------------------------------------------------------------------
 # entries of the month
 # ---------------------------------------------------------------------------
@@ -365,6 +375,11 @@ def folder_pain_files(folder, kind, groups):
     for name, message_id in skipped:
         print(f'  Hinweis    {name} übergangen: MsgId {message_id} gehört zu '
             'keiner Zahlungsgruppe des Monats mit Zahlungen in Bearbeitung')
+    found = {pain_message_id(data) for _, data in selected}
+    for message_id, group in groups.items():
+        if message_id not in found:
+            print(f'  Hinweis    Zahlungsgruppe {group.rec_name}: keine '
+                f'pain-Datei in {folder}, nicht im Auszug')
     return selected
 
 
@@ -534,6 +549,15 @@ def exists(statement_id):
 # --exchange: simulated banking software (block Q14)
 # ---------------------------------------------------------------------------
 
+def client_label(record, field, value):
+    """German label of a selection value as shown by the client (English
+    without the translations of the language de)"""
+    Record = type(record)
+    context = dict(Record._config.context, language='de')
+    definition = Record._proxy.fields_get([field], context)[field]
+    return dict(definition['selection']).get(value, value)
+
+
 def exchange_folders(company, database):
     """Exchange folder "Demo Banking-Software" of the company and its
     folders as absolute paths; error when something is missing (F12, F13).
@@ -592,8 +616,8 @@ def exchange_exists(folders, name):
             ('state', '!=', 'discarded'),
             ])
     if entries:
-        print(f'  Auszugsdatei {name} schon abgerufen (Zustand '
-            f'{entries[0].state})')
+        state = client_label(entries[0], 'state', entries[0].state)
+        print(f'  Auszugsdatei {name} schon abgerufen (Zustand "{state}")')
         return True
     return False
 
@@ -690,7 +714,7 @@ def run(company, kind, year, month, out, do_import, exchange=False,
     if exchange:
         files = exchange_pain_files(folders, kind, groups)
     else:
-        folder = os.path.join(out, f'{year}-{month:02d}')
+        folder = month_folder(out, database, year, month)
         files = folder_pain_files(folder, kind, groups)
     entries = pain_entries([(n, d) for n, d, *_ in files], kind)
     if kind == 'in':
@@ -724,8 +748,8 @@ def run(company, kind, year, month, out, do_import, exchange=False,
                 'letzten Auszug im Journal')
         exchange_pickup(folders, files)
         path = exchange_write(folders, name, data)
-        print(f'  Datei      {path} (nicht eingespielt: Abrufen und '
-            'Importieren in Tryton)')
+        print(f'  Datei      {path} (nicht eingespielt: '
+            '"Auszugsdateien abrufen (IN)" und "Importieren" in Tryton)')
         return path
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name)
@@ -756,7 +780,8 @@ def main():
     parser.add_argument('--no-import', action='store_true',
         help='nur die Datei schreiben, nicht einspielen')
     parser.add_argument('--out', default=None,
-        help=f'Ordner der pain- und camt-Dateien (Default: {DEFAULT_OUT}); '
+        help=f'Ordner der pain- und camt-Dateien (Default: {DEFAULT_OUT}), '
+        'darunter je Datenbank und Monat ein Ordner <Datenbank>/<JJJJ-MM>; '
         'nicht mit --exchange')
     parser.add_argument('--exchange', action='store_true',
         help='simulierte Banking-Software: pain-Dateien aus OUT_PAIN des '

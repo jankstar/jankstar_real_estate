@@ -8,7 +8,7 @@ Zweck:
     Erster Schritt der Demodaten (demo_run.py, Schritt "setup"). Setzt die
     Einstellungen, die von der Gesellschaft abhängen und nicht mit den
     Daten-XML kommen, mit den Werten der Testdatenbank (Bestandsaufnahme
-    S5a, specs/bloecke/Q8-demo-daten.md Kap. 4.5). Setzt nur leere Felder
+    S5a, specs/archiv/Q8-demo-daten.md Kap. 4.5). Setzt nur leere Felder
     und legt nur Fehlendes an; ein abweichender vorhandener Wert bleibt und
     wird als Hinweis ausgegeben.
 
@@ -112,7 +112,7 @@ Ablauf:
         Girokonto: camt.053 mit Auszugsregeln, Mindestalter 0, Export der
         Zahlungen, die Banking-Software löscht abgeholte Dateien, Archivieren
         nach 0 Tagen, kein automatischer Import oder Export; zum Schluss
-        "Ordner prüfen" (banking.folder.check). Nichts angelegt, nur ein
+        "Verzeichnisse prüfen" (banking.folder.check). Nichts angelegt, nur ein
         Hinweis: roots/exchange fehlen oder sind ungültig, der Benutzer admin
         gehört nicht der Gesellschaft an, die Gesellschaft hat schon ein
         anderes aktives Austauschverzeichnis oder "Demo Banking-Software" ist
@@ -1296,7 +1296,7 @@ def setup_exchange(company, database):
             return
         if own:
             report('Hinweis', f'{text} ist archiviert, nichts angelegt '
-                '(im Client reaktivieren)')
+                '(im Client "Reaktivieren")')
             return
 
     number, = Number.find([
@@ -1342,9 +1342,9 @@ def setup_exchange(company, database):
     result = check.form.result.split('\n\n')[0]
     run, = check.form.runs
     if run.state != 'done' or run.count_done != run.count_total:
-        report('Hinweis', f'{text}: Ordner prüfen mit Befund')
+        report('Hinweis', f'{text}: "Verzeichnisse prüfen" mit Befund')
     else:
-        print(f'  {"":<10} Ordner prüfen: ohne Befund')
+        print(f'  {"":<10} Verzeichnisse prüfen: ohne Befund')
     for line in result.splitlines():
         print(f'  {"":<10}   {line}')
     check.execute('end')

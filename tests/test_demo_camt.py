@@ -3,6 +3,7 @@
 # copyright notices and license terms.
 "Pure functions of the demo script demo_camt.py (no database, no server)"
 import datetime
+import os
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -156,6 +157,14 @@ class DemoCamtStatementTestCase(unittest.TestCase):
             'c:BkToCstmrStmt/c:Stmt', self.NS)
         self.assertIsNone(statement.find('c:ElctrncSeqNb', self.NS))
         self.assertIsNone(statement.find('c:FrToDt', self.NS))
+
+    def test_month_folder(self):
+        "Folder per database and month, no collision of two databases"
+        self.assertEqual(demo_camt.month_folder('out', 'demo', 2025, 5),
+            os.path.join('out', 'demo', '2025-05'))
+        self.assertNotEqual(
+            demo_camt.month_folder('out', 'demo', 2025, 5),
+            demo_camt.month_folder('out', 'demo2', 2025, 5))
 
     def test_select_pain_files(self):
         "Only the files of the payment groups of the month (T6)"

@@ -36,8 +36,10 @@ Ablauf:
     Gruppe genau einen Zahlungsblock (PmtInf) und die Bank eine
     Sammelbuchung bildet (Mandate immer RCUR, demo_bank.py). Danach verarbeitet der Assistent
     die Zahlungen zur Zahlungsgruppe; deren SEPA-Nachricht wird nach
-    <out>/<JJJJ-MM>/pain.001_<Gruppe>.xml bzw. pain.008_<Gruppe>.xml
-    geschrieben.
+    <out>/<Datenbank>/<JJJJ-MM>/pain.001_<Gruppe>.xml bzw.
+    pain.008_<Gruppe>.xml geschrieben (Vorgabe für <out>: tests/sepa).
+    Dateien früherer Fassungen direkt unter <out>/<JJJJ-MM>/ bleiben
+    liegen, demo_camt.py liest sie nicht mehr.
 
     Wiederholbar: nur Posten mit offenem Zahlbetrag (payment_amount > 0);
     ohne solche Posten keine Gruppe und keine Datei. Posten ohne
@@ -57,6 +59,10 @@ import os
 import sys
 from decimal import Decimal
 
+# shared with the simulated bank: folder of the files (demo_camt.py lies in
+# the same folder, which is the first entry of sys.path when the script is
+# started)
+from demo_camt import DEFAULT_OUT, month_folder
 from proteus import Model, Wizard, config
 
 # payment journals of demo_setup.py E8
@@ -65,7 +71,6 @@ JOURNALS = {
     'receivable': 'SEPA-Lastschrift Berliner Sparkasse',
     }
 FLAVORS = {'payable': 'pain.001', 'receivable': 'pain.008'}
-DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sepa')
 
 
 def connect(database, cfg_file):
@@ -175,7 +180,7 @@ def receivable_payments(company, journal, lines):
     return payments
 
 
-def run(company, kind, year, month, out):
+def run(company, kind, year, month, out, database):
     PaymentJournal = Model.get('account.payment.journal')
     Payment = Model.get('account.payment')
     until = datetime.date(year, month, calendar.monthrange(year, month)[1])
@@ -211,7 +216,7 @@ def run(company, kind, year, month, out):
     total = sum((p.amount for p in payments), Decimal(0))
     print(f'  {len(payments)} Zahlungen, Summe {total:.2f} EUR, Datum '
         f'{date:%d.%m.%Y}')
-    folder = os.path.join(out, f'{year}-{month:02d}')
+    folder = month_folder(out, database, year, month)
     os.makedirs(folder, exist_ok=True)
     files = []
     for group in groups.values():
@@ -246,7 +251,8 @@ def main():
     parser.add_argument('--month', type=int, required=True,
         choices=range(1, 13), metavar='1-12', help='Monat')
     parser.add_argument('--out', default=DEFAULT_OUT,
-        help=f'Ausgabeordner (Default: {DEFAULT_OUT})')
+        help=f'Ausgabeordner (Default: {DEFAULT_OUT}); darunter je '
+        'Datenbank und Monat ein Ordner <Datenbank>/<JJJJ-MM>')
     args = parser.parse_args()
 
     title = ('Überweisungslauf (pain.001)' if args.kind == 'payable'
@@ -262,7 +268,8 @@ def main():
     cfg._context['company'] = company.id
     print()
     try:
-        run(company, args.kind, args.year, args.month, args.out)
+        run(company, args.kind, args.year, args.month, args.out,
+            args.database)
     except SystemExit:
         raise
     except Exception as exc:

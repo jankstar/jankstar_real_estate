@@ -42,15 +42,17 @@ Ablauf (Schrittnamen für --only/--skip):
                      contract_moves  periodische Buchung der Verträge
                      debit           Lastschriftlauf pain.008 (demo_sepa.py
                                      --kind receivable)
-                     debit_export    Zahlungsdatei vorbereiten und nach
-                                     OUT_PAIN exportieren (demo_banking.py
-                                     --step export --kind in)
+                     debit_export    "Zahlungsdateien bereitstellen (OUT)"
+                                     und "Exportieren" nach OUT_PAIN
+                                     (demo_banking.py --step export
+                                     --kind in)
                      bank_in         Banking-Software und Bank: holt die
                                      Datei ab, legt den Auszug der Eingänge
                                      in IN_CAMT (demo_camt.py --kind in
                                      --exchange)
-                     fetch_in        Auszug abrufen, importieren, buchen,
-                                     Abholung prüfen, archivieren
+                     fetch_in        "Auszugsdateien abrufen (IN)",
+                                     "Importieren", buchen, "Abholung
+                                     prüfen", "Archivieren"
                                      (demo_banking.py --step fetch --kind in)
                      invoices        Eingangsrechnungen
                      transfer        Überweisungslauf pain.001 (demo_sepa.py
@@ -66,6 +68,9 @@ Ablauf (Schrittnamen für --only/--skip):
                    --continue-on-error), die Monate werden nicht gestartet.
                    --payment classic (Zahlungen direkt auf 2740):
                      contract_moves, invoices, payment
+                   Die pain- und camt-Dateien von debit, camt_in, transfer
+                   und camt_out liegen je Datenbank unter
+                   tests/sepa/<Datenbank>/<JJJJ-MM>/.
     danach:        rent_survey, modernisation (nur mit --modernisation oder
                    in --only)
 

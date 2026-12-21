@@ -88,7 +88,7 @@ Je Wirtschaftseinheit (16 Wohnungen, 4 Stellplätze):
     Startjahr nach dem letzten veröffentlichten Monat), werden ein Hinweis
     ausgegeben und keine Indexmieten angelegt. Der
     Anpassungslauf selbst wird nicht ausgeführt (Menü Verträge ›
-    Anpassung › Anpassung, Verfahren Indexmiete).
+    Mietanpassungen › Anpassungsläufe, Verfahren Indexmiete).
 
   Stellplätze (4 je WE, zufällig auf Wohnungsmieter verteilt):
     2x als zusätzliches ContractItem im vorhandenen Wohnungsvertrag:
@@ -618,7 +618,9 @@ def create_party(name: str, country, lang, role_number=None):
     address.city = 'Berlin'
     if country:
         address.country = country
-    address.delivery = True
+    # field of the standard module stock, no dependency of real_estate
+    if hasattr(address, 'delivery'):
+        address.delivery = True
     address.invoice = True
     address.save()
 
